@@ -1,16 +1,20 @@
 ********************************************************************
-* V1 - Device Descriptor for the 6845 screen (ec6809_6845), output only
+* Con - Device Descriptor for the EC-6809 console (ec6809_con):
+* 6845 screen for output, PS/2 keyboard for input.
 *
-* The 16 bytes after the SCF table are the 6845 registers R0-R15. The
-* driver finds them at M$DTyp + the SCF table size. Values: Techwood LCD
-* screen, from the ESS540 monitor.
+* The echo device (IT.D2P) is Con itself, so typing shows on the screen.
+* The 16 bytes after the SCF table are the 6845 registers R0-R15; the
+* driver finds them at M$DTyp + the SCF table size. Techwood LCD values,
+* from the ESS540 monitor.
+*
+* Assembled with -DTERMNAME=1 the module is called Term, to become the
+* boot console later (the 6850 descriptor is then T0).
 *
 * Edition 1, 2026-Nov-26, Ph. Roehr
-* Edition 2, 2026-Nov-26: mode UPDAT. (write-only open gave #203)
 ********************************************************************
 
-                    nam       V1
-                    ttl       ec6809_6845 Device Descriptor
+                    nam       Con
+                    ttl       ec6809_con Device Descriptor
 
                     ifp1
                     use       defsfile
@@ -19,16 +23,13 @@
 tylg                set       Devic+Objct
 atrv                set       ReEnt+rev
 rev                 set       $00
-edition             set       2
+edition             set       1
 
                     mod       eom,name,tylg,atrv,mgrnam,drvnam
 
-* UPDAT., not WRITE.: SCF attaches the echo device (IT.D2P, this one) with
-* read and write swapped, so a write-only open needs read here (#203 else).
-* The driver itself still answers E$BMode to a read (no keyboard yet).
                     fcb       UPDAT.              mode byte
                     fcb       HW.Page             extended controller address
-                    fdb       CRTCBase            6845 register select, data at +1
+                    fdb       CRTCBase            6845; the VIA is at VIA0Base
 
                     fcb       initsize-*-1        initialization table size
                     fcb       DT.SCF              IT.DVC device type
@@ -38,7 +39,7 @@ edition             set       2
                     fcb       $01                 IT.EKO echo:0=no echo
                     fcb       $01                 IT.ALF auto line feed:0=off
                     fcb       $00                 IT.NUL end of line null count
-                    fcb       $00                 IT.PAU no end of page pause (it would read)
+                    fcb       $01                 IT.PAU end of page pause (a key goes on)
                     fcb       24                  IT.PAG lines per page
                     fcb       C$BSP               IT.BSP backspace character
                     fcb       C$DEL               IT.DEL delete line character
@@ -53,7 +54,7 @@ edition             set       2
                     fcb       C$BELL              IT.OVF line overflow character (bell)
                     fcb       $00                 IT.PAR parity (none, not a serial line)
                     fcb       $00                 IT.BAU baud rate (none)
-                    fdb       name                IT.D2P copy of descriptor name address
+                    fdb       name                IT.D2P echo device: this one
                     fcb       $00                 IT.XON
                     fcb       $00                 IT.XOFF
                     fcb       80                  IT.COL number of columns for display
@@ -79,10 +80,14 @@ initsize            equ       *
                     fcb       $00                 R14 cursor H
                     fcb       $00                 R15 cursor L
 
-name                fcs       /V1/
+                    ifdef     TERMNAME
+name                fcs       /Term/
+                    else
+name                fcs       /Con/
+                    endc
                     fcb       edition
 mgrnam              fcs       /SCF/
-drvnam              fcs       /ec6809_6845/
+drvnam              fcs       /ec6809_con/
 
                     emod
 eom                 equ       *

@@ -1,61 +1,38 @@
 ;*----------------------------------------------------------------------------*
-;* FILE / MODULE: ec6809_6845.asm / ec6809_6845
+;* FILE / MODULE: ec6809_con.asm / ec6809_con
 ;*
-;* PURPOSE: SCF driver for the 6845 80 x 24 screen of the EC-6809 I/O board.
-;*          Step 1: output only. Read returns E$BMode.
+;* PURPOSE: SCF console driver of the EC-6809: 6845 80 x 24 screen for
+;*          output, PS/2 keyboard for input. Step 3 of the video + keyboard
+;*          console, made of the two drivers first tested on their own
+;*          (removed since; they are in the git history):
+;*            - screen: ec6809_6845 edition 1, commit f8973a3e
+;*            - keyboard: ec6809_kbd edition 1, commit 5571c552
+;*          The H19 codes are listed in ec6809_con_memo.txt and below.
+;*          The code of both parts is copied unchanged, except:
+;*            - the keyboard IRQ reads the VIA at VIA0Base: the descriptor
+;*              port is the 6845 ($EC00);
+;*            - the pause key (Ctrl-W) is buffered as well as setting the
+;*              pause. SCF ends a pause only when it reads the pause key,
+;*              then any key resumes. Ctrl-C and Ctrl-Q stay out of the
+;*              buffer.
 ;*
-;* The screen code is ported from the ESS540 monitor (ESS540_V7.asm), so the
-;* screen understands the same Heath/Zenith H19 codes as under FLEX:
+;* The descriptor's echo device (IT.D2P) is the device itself, so what is
+;* typed is echoed on the screen.
 ;*
-;*   BS  cursor left           LF  line feed (scrolls)    CR  carriage return
-;*   HT  next column multiple of 8                  BEL and other controls ignored
-;*   ESC A/B/C/D  cursor up/down/right/left         ESC H  home
-;*   ESC Y l c    cursor to line l-$20, column c-$20
-;*   ESC I        reverse line feed (scrolls down on line 0)
-;*   ESC E        clear screen and home
-;*   ESC J / ESC b  erase to end / from beginning of screen
-;*   ESC K / ESC o / ESC l  erase to end / from beginning / whole line
-;*   ESC L / ESC M  insert / delete line
-;*   ESC @ / ESC O  insert character mode on / off     ESC N  delete character
-;*   ESC p / ESC q  reverse video on / off (bit 7 of the character)
-;*   ESC F / ESC G  graphics characters on / off ($5E and up + $20)
-;*   ESC v / ESC w  wrap at end of line on / off
-;*   ESC j / ESC k  save / restore the cursor position
-;*   ESC x 3 / ESC y 3  show control characters / interpret them again
-;*   ESC x 4 / ESC y 4  block / underline cursor
-;*   ESC x 5 / ESC y 5  cursor off / on
-;*   ESC z        reset the screen
-;*   ESC r c      (FLEX: VIA serial speed) the character c is skipped
-;*
-;* Scrolling moves the 6845 start address (R12/R13) by one line and clears
-;* only the new line. The 2 KB video RAM wraps at $7FF, the 6845 addresses
-;* go on growing; the CPU masks them with $07FF.
-;*
-;* Changes from the ESS540 code:
-;*   - Variables in the driver static storage, not at $DE92-$DEA9.
-;*   - ESC k restores the line and column only, in the current screen
-;*     (ESS540 also restored the screen origin of the time of ESC j).
-;*   - Erasing from a position to the same position erases one character
-;*     (ESS540 then erased the whole video RAM, for example ESC o in
-;*     column 0).
-;*   - An ESC Y line out of range keeps the current line and still takes
-;*     the column (ESS540 took the next character as a line again).
-;*   - ESC r and ESC z do not touch the VIA (the system tick runs on it).
-;*   - The 6845 table R0-R15 is in the device descriptor, after the SCF
-;*     table, so the screen timing can change without a new driver.
-;*
-;* Hardware: CRTC register select at the descriptor port ($EC00), data at
-;* port + 1, video RAM $E000-$E7FF (VRAMBase). Both are in the I/O area,
-;* which the kernel keeps out of the RAM pool, and which Level 2 on the V6
-;* board does not translate.
-;*
-;* Load it after boot:  load ec6809_6845 v1
+;* Load it after boot:  load ec6809_con con
+;* Test:                iniz con  then  shell <>>>/con&
 ;*
 ;* Edition 1, 2026-Nov-26, Ph. Roehr
+;* Edition 2, 2026-Nov-28, faster screen output, same behaviour:
+;*   - after a cursor move only R14/R15 are written, unrolled (R12/R13
+;*     too only when the screen origin moves: scroll, reset)
+;*   - the video address is $E000 + (address AND $07FF), used as is with
+;*     ,X (no 16-bit offset), and computed inline for each character
+;*   - 128-byte key buffer: the static storage fits one 256-byte page
 ;*----------------------------------------------------------------------------*
 
-            nam         ec6809_6845
-            ttl         SCF driver for the 6845 screen of the EC-6809
+            nam         ec6809_con
+            ttl         SCF console driver of the EC-6809, screen and keyboard
 
             ifp1
             use         defsfile
@@ -66,13 +43,20 @@ SCRCOL      equ         80              ; characters a line
 SCRLIN      equ         24              ; lines on the screen
 VRMASK      equ         $07             ; high byte mask, 2 KB video RAM
 
+;* Keyboard.
+CA1Flag     equ         %00000010       ; CA1 bit in the VIA IFR and IER
+BSIZE       equ         128             ; input buffer, a power of 2
+BMASK       equ         BSIZE-1         ; pointer wrap mask
+BFULL       equ         BSIZE-1         ; full: further keys are dropped
+
 ;*---------------------------------------------------------------------------
 ;* Driver static storage.
 ;*---------------------------------------------------------------------------
 
             org         V.SCF
+;* Screen
 VGRADR      rmb         2               ; routine for the next character
-VSCORG      rmb         2               ; screen origin, 6845 R12/R13 (MUST precede VCURPO)
+VSCORG      rmb         2               ; screen origin, 6845 R12/R13
 VCURPO      rmb         2               ; cursor address, 6845 R14/R15
 VCOL        rmb         1               ; cursor column 0-79 (MUST precede VLIN)
 VLIN        rmb         1               ; cursor line 0-23
@@ -85,6 +69,14 @@ VNOWRP      rmb         1               ; non zero: no wrap at end of line
 VCURSH      rmb         1               ; 6845 R10, cursor start and blink
 VTRANS      rmb         1               ; non zero: control characters shown
 VCRTAB      rmb         2               ; 6845 table R0-R15 in the descriptor
+;* Keyboard
+KPKT        rmb         3               ; F$IRQ packet: flip, mask, priority
+IPTRH       rmb         1               ; input buffer next-in pointer (head)
+IPTRT       rmb         1               ; input buffer next-out pointer (tail)
+ICNT        rmb         1               ; input buffer byte count
+SSigPID     rmb         1               ; SS.SSig process ID (MUST precede SSigSig)
+SSigSig     rmb         1               ; SS.SSig signal code
+INBUF       rmb         BSIZE           ; input buffer
 
 DatSiz      equ         .
 
@@ -93,7 +85,7 @@ DatSiz      equ         .
 ;*---------------------------------------------------------------------------
 
 Rev         set         0
-Edition     set         1
+Edition     set         2
 TypLng      set         Drivr+Objct
 AtrRev      set         ReEnt+Rev
 
@@ -101,60 +93,105 @@ AtrRev      set         ReEnt+Rev
             fdb         JmpTab          ; offset to driver jump table
             fdb         DatSiz          ; size of device static storage
 
-            fcb         UPDAT.          ; capabilities (the descriptor limits them)
+            fcb         UPDAT.          ; capabilities
 
-ModNam      fcs         "ec6809_6845"
+ModNam      fcs         "ec6809_con"
             fcb         Edition
 
 ;*---------------------------------------------------------------------------
 ;* Driver jump table.
 ;*---------------------------------------------------------------------------
 
-JmpTab      lbra        VInit
-            lbra        VRead
+JmpTab      lbra        CInit
+            lbra        KRead
             lbra        VWrite
-            lbra        VGetSt
-            lbra        VSetSt
-            lbra        VTerm
+            lbra        CGetSt
+            lbra        KSetSt
+            lbra        CTerm
 
 ;*---------------------------------------------------------------------------
-;* VInit - set up the 6845 and clear the screen.
+;* CInit - keyboard (VIA CA1, IRQ entry), then the 6845 and a clear screen.
 ;*
 ;* IN: U  static storage, Y  device descriptor
-;* OUT: CC.C 0
+;* OUT: CC.C 0, or CC.C 1 and B = error from F$IRQ
 ;*---------------------------------------------------------------------------
 
-VInit       ldb         M$Opt,Y         ; the 6845 table follows the SCF table
+CInit       clr         IPTRH,U         ; empty buffer
+            clr         IPTRT,U
+            clr         ICNT,U
+            clr         SSigPID,U
+            clr         V.ERR,U
+
+            ldx         #VIA0Base       ; the VIA
+            pshs        CC
+            orcc        #IntMasks
+            clr         VIADDRA,X       ; port A: all inputs
+            lda         VIAPCR,X
+            ora         #$01            ; CA1 active on the rising edge
+            sta         VIAPCR,X
+            lda         #CA1Flag        ; CA1 interrupt off for now
+            sta         VIAIER,X
+            lda         VIAREGA,X       ; drop a key already waiting (clears CA1)
+            puls        CC
+
+            pshs        Y               ; device descriptor, for the screen
+            clr         KPKT,U          ; flip byte
+            lda         #CA1Flag
+            sta         KPKT+1,U        ; mask byte: CA1 in the IFR
+            lda         #100
+            sta         KPKT+2,U        ; priority
+            ldd         #VIA0Base+VIAIFR ; status register to poll
+            leax        KPKT,U
+            leay        KIrq,PCR
+            os9         F$IRQ           ; add to the IRQ polling table
+            puls        Y
+            bcs         CI90
+
+            lda         #$80+CA1Flag    ; CA1 interrupt on
+            sta         VIA0Base+VIAIER
+
+            ldb         M$Opt,Y         ; the 6845 table follows the SCF table
             leax        M$DTyp,Y
             abx
             stx         VCRTAB,U
-            bsr         VReset          ; 6845, variables, clear screen, home
+            lbsr        VReset          ; 6845, variables, clear screen, home
+            clrb
+CI90        rts
+
+;*---------------------------------------------------------------------------
+;* CTerm - CA1 interrupt off, IRQ entry removed. T1 is left alone. The
+;* screen keeps its last contents.
+;*---------------------------------------------------------------------------
+
+CTerm       lda         #CA1Flag        ; clears IER bit 1 only
+            sta         VIA0Base+VIAIER
+            clr         SSigPID,U
+            ldx         #0              ; remove the device from the polling table
+            leay        KIrq,PCR
+            os9         F$IRQ
             clrb
             rts
 
 ;*---------------------------------------------------------------------------
-;* VTerm - nothing to release. The screen keeps its last contents.
-;*---------------------------------------------------------------------------
-
-VTerm       clrb
-            rts
-
-;*---------------------------------------------------------------------------
-;* VRead - no keyboard yet.
-;*---------------------------------------------------------------------------
-
-VRead       comb
-            ldb         #E$BMode
-            rts
-
-;*---------------------------------------------------------------------------
-;* VGetSt / VSetSt.
+;* CGetSt - Get Status.
 ;*
 ;* IN: U  static storage, Y  path descriptor, A  status code
 ;*---------------------------------------------------------------------------
 
-VGetSt      cmpa        #SS.ScSiz       ; screen size?
-            bne         VGS10
+CGetSt      cmpa        #SS.Ready       ; keys waiting?
+            bne         CG20
+            ldb         ICNT,U          ; byte count (at most 255)
+            beq         CG10            ; none
+            ldx         PD.RGS,Y
+            stb         R$B,X           ; count in caller's B
+            clrb
+            rts
+CG10        comb
+            ldb         #E$NotRdy
+            rts
+
+CG20        cmpa        #SS.ScSiz       ; screen size?
+            bne         CG30
             ldx         PD.RGS,Y
             ldd         #SCRCOL
             std         R$X,X           ; columns
@@ -162,19 +199,162 @@ VGetSt      cmpa        #SS.ScSiz       ; screen size?
             std         R$Y,X           ; lines
             clrb
             rts
-VGS10       cmpa        #SS.EOF         ; SCF devices never return EOF
-            bne         VGS20
+
+CG30        cmpa        #SS.EOF         ; SCF devices never return EOF
+            lbne        KS80            ; others: E$UnkSvc
             clrb
             rts
-VGS20       cmpa        #SS.Ready       ; no input on this device
-            bne         VSetSt
-            comb
-            ldb         #E$NotRdy
+
+
+;*===========================================================================
+;* Keyboard part (from ec6809_kbd edition 1).
+;*===========================================================================
+
+;*---------------------------------------------------------------------------
+;* KRead - one character from the buffer, sleeping while it is empty.
+;*
+;* IN: U  static storage, Y  path descriptor
+;* OUT: CC.C 0 and A = character, or CC.C 1 and B = error or signal
+;*---------------------------------------------------------------------------
+
+KRead       orcc        #IntMasks
+            tst         ICNT,U          ; a key waiting?
+            bne         KR50            ; .Y
+            bsr         KSleep          ; .N
+            beq         KRead           ; woken by the IRQ, look again
+            coma                        ; a signal: return it as the error
             rts
 
-VSetSt      comb                        ; SCF ignores E$UnkSvc for SS.Open,
+KR50        leax        INBUF,U
+            ldb         IPTRT,U
+            abx                         ; X + B, B unsigned (B,X is signed)
+            lda         ,X
+            incb
+            andb        #BMASK          ; wrap at BSIZE
+            stb         IPTRT,U
+            dec         ICNT,U
+            andcc       #^(IntMasks+Carry)
+            rts
+
+;* Sleep until a key comes. Entered with IRQs masked.
+;* OUT: Z = 1 woken normally, Z = 0 and B = signal or error to return.
+;* The S$Wake sent by the IRQ stays in P$Signal: the kernel processes
+;* signals only on the return to user state. It is not an error here.
+
+KSleep      ldb         V.BUSY,U
+            stb         V.WAKE,U
+            andcc       #^IntMasks
+            ldx         #0
+            os9         F$Sleep         ; sleep until the IRQ wakes us
+            ldx         >D.Proc
+            ldb         P$State,X
+            bitb        #Condem         ; process killed?
+            bne         KSL20           ; .Y
+            ldb         P$Signal,X      ; signal waiting?
+            cmpb        #S$Wake         ; our own wake-up?
+            bne         KSL10           ; .N, report it (B = 0 is no signal)
+            clr         P$Signal,X      ; .Y, consumed here
+            clrb
+KSL10       tstb
+            rts
+KSL20       ldb         #E$PrcAbt
+            rts
+
+;*---------------------------------------------------------------------------
+;* KIrq - a key is on port A.
+;*
+;* IN: U  static storage
+;* OUT: CC.C 0, handled
+;*---------------------------------------------------------------------------
+
+KIrq        ldx         #VIA0Base
+            lda         VIAREGA,X       ; the key; clears the CA1 flag
+            beq         KQ50            ; NUL: no control check, buffer it
+
+            ldb         #S$Intrpt
+            cmpa        V.INTR,U        ; interrupt key?
+            beq         KQ20
+            ldb         #S$Abort
+            cmpa        V.QUIT,U        ; quit key?
+            beq         KQ20
+            cmpa        V.PCHR,U        ; pause key?
+            bne         KQ50
+            ldx         V.DEV2,U        ; echo device static storage
+            beq         KQ50
+            sta         V.PAUS,X        ; pause its output, and buffer the key:
+            bra         KQ50            ;    SCF reads it to start the pause
+
+KQ20        lda         V.LPRC,U        ; signal the last process
+            beq         KQ90
+            os9         F$Send
+            bra         KQ90            ; the key is not buffered
+
+KQ50        ldb         ICNT,U
+            cmpb        #BFULL          ; buffer full?
+            bhs         KQ90            ; .Y, the key is dropped
+            leax        INBUF,U
+            ldb         IPTRH,U
+            abx                         ; X + B, B unsigned (B,X is signed)
+            sta         ,X
+            incb
+            andb        #BMASK          ; wrap at BSIZE
+            stb         IPTRH,U
+            inc         ICNT,U
+
+            lda         SSigPID,U       ; data-ready signal wanted?
+            beq         KQ90            ; .N
+            clr         SSigPID,U       ; .Y, one signal only
+            ldb         SSigSig,U
+            os9         F$Send
+
+KQ90        ldb         #S$Wake         ; wake the reader, if one sleeps
+            lda         V.WAKE,U
+            beq         KQ95
+            os9         F$Send
+KQ95        clr         V.WAKE,U
+            andcc       #^Carry         ; handled
+            rts
+
+;*---------------------------------------------------------------------------
+;* KSetSt - Set Status.
+;*
+;* IN: U  static storage, Y  path descriptor, A  status code
+;*---------------------------------------------------------------------------
+
+KSetSt      cmpa        #SS.SSig        ; signal on data ready
+            bne         KS20
+            lda         PD.CPR,Y        ; current process ID
+            ldx         PD.RGS,Y
+            ldb         R$X+1,X         ; signal code in LSB of caller's X
+            pshs        CC
+            orcc        #IntMasks
+            tst         ICNT,U          ; data already here?
+            bne         KS10            ; .Y, signal now
+            std         SSigPID,U       ; .N, the IRQ sends it
+            puls        CC
+            clrb
+            rts
+KS10        puls        CC
+            os9         F$Send
+            clrb
+            rts
+
+KS20        cmpa        #SS.Relea       ; release the signal
+            bne         KS80
+            lda         PD.CPR,Y
+            cmpa        SSigPID,U       ; ours?
+            bne         KS30
+            clr         SSigPID,U
+KS30        clrb
+            rts
+
+KS80        comb                        ; SCF ignores E$UnkSvc for SS.Open,
             ldb         #E$UnkSvc       ;    SS.Close and SS.ComSt
             rts
+
+;*===========================================================================
+;* Screen part (from ec6809_6845 edition 1).
+;*===========================================================================
 
 ;*---------------------------------------------------------------------------
 ;* VWrite - put one character on the screen.
@@ -226,26 +406,39 @@ VR10        ldb         ,Y+
             lbra        VClrSc           ; clear screen and home
 
 ;*---------------------------------------------------------------------------
-;* Write R12-R15 (screen origin and cursor) from VSCORG and VCURPO.
-;* A, B and X destroyed. Y kept.
+;* VCrtcO writes R12-R15 (screen origin and cursor), for a scroll.
+;* VCrtcP writes R14-R15 (cursor) only, after a cursor move.
+;* A and X destroyed. B and Y kept.
 ;*---------------------------------------------------------------------------
 
-VCrtcP      pshs        Y
-            ldx         V.PORT,U
-            leay        VSCORG,U
-            ldb         #12             ; R12
-VCP10       lda         ,Y+
-            stb         ,X
+VCrtcO      ldx         V.PORT,U
+            lda         #12             ; R12, origin high
+            sta         ,X
+            lda         VSCORG,U
             sta         1,X
-            incb
-            cmpb        #16             ; stop after R15
-            bne         VCP10
-            puls        Y,PC
+            lda         #13             ; R13, origin low
+            sta         ,X
+            lda         VSCORG+1,U
+            sta         1,X
+            bra         VCP10
 
-;* X = X AND $07FF. A and B kept.
+VCrtcP      ldx         V.PORT,U
+VCP10       lda         #14             ; R14, cursor high
+            sta         ,X
+            lda         VCURPO,U
+            sta         1,X
+            lda         #15             ; R15, cursor low
+            sta         ,X
+            lda         VCURPO+1,U
+            sta         1,X
+            rts
+
+;* X = VRAMBase + (X AND $07FF), the CPU address of a video address.
+;* VRAMBase is 2 KB aligned ($E000). A and B kept.
 VLimX       pshs        D
             tfr         X,D
             anda        #VRMASK
+            ora         #VRAMBase/256
             tfr         D,X
             puls        D,PC
 
@@ -274,13 +467,17 @@ VNorm       bita        #$60            ; $20-$7F or $A0-$FF?
 ;* line right first. At column 79: new line if wrap is on.
 VPrint      tst         VINSRT,U
             bne         VInsCh
-            ldx         VCURPO,U
-            bsr         VLimX
+            pshs        A               ; X = CPU address of the cursor
+            ldd         VCURPO,U
+            anda        #VRMASK
+            ora         #VRAMBase/256
+            tfr         D,X
+            puls        A
 VPut        cmpa        #$5E            ; graphics offset from $5E up
             blo         VPut10
             adda        VGRAPH,U
 VPut10      ora         VREVRS,U        ; reverse video
-            sta         VRAMBase,X
+            sta         ,X
             ldb         VCOL,U
             cmpb        #SCRCOL-1       ; last column?
             blo         VRight          ; .N
@@ -299,14 +496,14 @@ VInsCh      pshs        A
             tstb
             beq         VIC30
 VIC10       leax        -1,X
-            cmpx        #0              ; below the start of the video RAM?
-            bpl         VIC20           ; .N
+            cmpx        #VRAMBase       ; below the start of the video RAM?
+            bhs         VIC20           ; .N
             lda         VRAMBase+$7FF   ; .Y, $7FF goes to $000
             sta         VRAMBase
-            ldx         #$07FF
+            ldx         #VRAMBase+$7FF
             bra         VIC25
-VIC20       lda         VRAMBase,X
-            sta         VRAMBase+1,X
+VIC20       lda         ,X
+            sta         1,X
 VIC25       decb
             bne         VIC10
 VIC30       puls        A
@@ -373,7 +570,7 @@ VRevLF      lda         VLIN,U
             std         VSCORG,U
             bsr         VClrLn          ; clear that new top line
             inc         VLIN,U          ; so that VUp10 brings it back to 0
-            lbsr        VCrtcP
+            lbsr        VCrtcO
             bra         VUp10
 
 ;* CR - column 0.
@@ -397,18 +594,19 @@ VLinFd      bsr         VDown1
             ldd         VSCORG,U        ;    and move the origin one line
             addd        #SCRCOL
             std         VSCORG,U
-            lbra        VCrtcP
+            lbra        VCrtcO
 
 ;* Clear the 80 characters from video address D.
 VClrLn      anda        #VRMASK
+            ora         #VRAMBase/256
             tfr         D,X
             lda         #C$SPAC
             ldb         #SCRCOL
-VCL10       sta         VRAMBase,X
+VCL10       sta         ,X
             leax        1,X
-            cmpx        #$0800          ; end of the video RAM?
+            cmpx        #VRAMBase+$800  ; end of the video RAM?
             bne         VCL20
-            ldx         #0
+            ldx         #VRAMBase
 VCL20       decb
             bne         VCL10
             rts
@@ -442,12 +640,12 @@ VGoto       lda         VLIN,U
             lbra        VCrtcP
 
 ;* ESC j - save the column and line.
-VSavCu       ldd         VCOL,U
+VSavCu      ldd         VCOL,U
             std         VSAVCL,U
             rts
 
 ;* ESC k - back to the saved column and line.
-VRstCu       ldd         VSAVCL,U
+VRstCu      ldd         VSAVCL,U
             std         VCOL,U
             bra         VGoto
 
@@ -459,83 +657,85 @@ VRstCu       ldd         VSAVCL,U
 VFill       lbsr        VLimX
             tfr         Y,D
             anda        #VRMASK
+            ora         #VRAMBase/256
             pshs        D               ; last address
             lda         #C$SPAC
-VF10        sta         VRAMBase,X
+VF10        sta         ,X
             cmpx        ,S              ; last one done?
             beq         VF30
             leax        1,X
-            cmpx        #$0800
+            cmpx        #VRAMBase+$800
             bne         VF10
-            ldx         #0
+            ldx         #VRAMBase
             bra         VF10
 VF30        puls        D,PC
 
 ;* ESC E - clear the whole video RAM, then home.
-VClrSc       ldx         #0
+VClrSc      ldx         #0
             ldy         #$07FF
             bsr         VFill
             bra         VHome
 
 ;* ESC K - erase to the end of the line.
-VEraEL       ldx         VCURPO,U
+VEraEL      ldx         VCURPO,U
             ldb         #SCRCOL-1
             subb        VCOL,U
             leay        B,X             ; B is 0-79, positive
             bra         VFill
 
 ;* ESC o - erase from the start of the line to the cursor.
-VEraBL       ldx         VLINAD,U
+VEraBL      ldx         VLINAD,U
             ldy         VCURPO,U
             bra         VFill
 
 ;* ESC l - erase the whole line.
-VEraLn       ldx         VLINAD,U
+VEraLn      ldx         VLINAD,U
             leay        SCRCOL-1,X
             bra         VFill
 
 ;* ESC b - erase from the start of the screen to the cursor.
-VEraBS       ldx         VSCORG,U
+VEraBS      ldx         VSCORG,U
             ldy         VCURPO,U
             bra         VFill
 
 ;* ESC J - erase from the cursor to the end of the screen.
-VEraES       ldx         VCURPO,U
+VEraES      ldx         VCURPO,U
             ldy         VSCORG,U
             leay        SCRCOL*SCRLIN-1,Y
             bra         VFill
 
 ;* ESC N - delete the character at the cursor; the end of the line moves
 ;* one place left and a space comes in at column 79.
-VDelCh       ldx         VCURPO,U
+VDelCh      ldx         VCURPO,U
             lbsr        VLimX
             ldb         VCOL,U
 VN10        cmpb        #SCRCOL-1
             beq         VN30
-            cmpx        #$07FF          ; next one at $000?
+            cmpx        #VRAMBase+$7FF  ; next one at $000?
             bne         VN20
             lda         VRAMBase
             sta         VRAMBase+$7FF
-            ldx         #0
+            ldx         #VRAMBase
             bra         VN25
-VN20        lda         VRAMBase+1,X
-            sta         VRAMBase,X
+VN20        lda         1,X
+            sta         ,X
             leax        1,X
 VN25        incb
             bra         VN10
 VN30        lda         #C$SPAC
-            sta         VRAMBase,X
+            sta         ,X
             rts
 
 ;*---------------------------------------------------------------------------
 ;* Lines.
 ;*---------------------------------------------------------------------------
 
-;* X = video address of screen line B, B = 80. A destroyed.
+;* X = CPU address of screen line B, B = 80. A destroyed.
 VLnAdr      lda         #SCRCOL
             mul
             addd        VSCORG,U
             anda        #VRMASK
+            ora         #VRAMBase/256
             tfr         D,X
             ldb         #SCRCOL
             rts
@@ -543,10 +743,10 @@ VLnAdr      lda         #SCRCOL
 ;* Copy screen line B to line B+1. B kept.
 VCpDn       pshs        B
             bsr         VLnAdr
-VCD10       lda         VRAMBase,X
+VCD10       lda         ,X
             leax        SCRCOL,X
             lbsr        VLimX
-            sta         VRAMBase,X
+            sta         ,X
             leax        -(SCRCOL-1),X
             lbsr        VLimX
             decb
@@ -558,17 +758,17 @@ VCpUp       pshs        B
             bsr         VLnAdr
 VCU10       leax        SCRCOL,X
             lbsr        VLimX
-            lda         VRAMBase,X
+            lda         ,X
             leax        -SCRCOL,X
             lbsr        VLimX
-            sta         VRAMBase,X
+            sta         ,X
             leax        1,X
             decb
             bne         VCU10
             puls        B,PC
 
 ;* ESC L - insert a line at the cursor line; the last line is lost.
-VInsLn       ldb         #SCRLIN-2       ; line 22 goes to 23 first
+VInsLn      ldb         #SCRLIN-2       ; line 22 goes to 23 first
 VEL10       cmpb        VLIN,U
             blt         VEL20
             bsr         VCpDn
@@ -579,7 +779,7 @@ VEL20       lbsr        VCarRt
 
 ;* ESC M - delete the cursor line; the lines below move up and the last
 ;* line is cleared.
-VDelLn       ldb         VLIN,U
+VDelLn      ldb         VLIN,U
 VEM10       cmpb        #SCRLIN-1
             beq         VEM20
             bsr         VCpUp
@@ -598,7 +798,7 @@ VEM20       lbsr        VCarRt
 VInsOn      lda         #1              ; ESC @ insert mode on
             sta         VINSRT,U
             rts
-VInsOf       clr         VINSRT,U        ; ESC O insert mode off
+VInsOf      clr         VINSRT,U        ; ESC O insert mode off
             rts
 VEscp       lda         #$80            ; ESC p reverse video on
             sta         VREVRS,U

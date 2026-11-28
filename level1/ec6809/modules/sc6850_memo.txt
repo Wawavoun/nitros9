@@ -1,0 +1,106 @@
+EC-6809 6850 CONSOLE DRIVER sc6850 - MEMO (differences)
+=======================================================
+2026-11-26, NitrOS-9 Level 1 and Level 2, branch ec6809
+
+The EC-6809 builds its own copy of the driver:
+  level1/ec6809/modules/sc6850.asm       (EC-6809 copy, used by both recipes)
+  level1/modules/sc6850.asm              (generic driver of the tree)
+
+The EC-6809 copy is the generic driver (edition 1, Boisy G. Pitre 2017,
+with the Pico-Thing changes of this tree) plus two bug fixes. Both bugs
+are still in the generic driver of this tree for a plain 6809 (not 6309),
+so most likely also in the upstream NitrOS-9 driver it comes from (not
+checked). They were found on the board during Kermit and ASCII transfer
+tests.
+
+On GitHub: commit a769df17 "ec6809: sc6850 fixes for the plain 6809".
+(Commits de89ab8f and 558f1386 before it: an edition 2 attempt, then
+back to edition 1. Not in the driver any more.)
+
+
+1. BUG 1: A NUL IS SENT INSTEAD OF A CHARACTER
+----------------------------------------------
+Where: Write and the interrupt routine IRQSvc (6809 code only; the 6309
+code uses register W and is not affected).
+
+The 6809 has no W register, so the driver keeps a 2-byte "regWbuf" in its
+static memory as a substitute. Write stores the character to send in
+regWbuf, then sleeps with interrupts on until the transmitter is empty.
+The receive interrupt also used regWbuf, as scratch for the Rx byte
+count. A character received during that sleep (for example the echo of
+a typed key) overwrote the pending character, usually with $00: the
+driver sent a NUL instead of the real character.
+
+Fix (already used for picothing in this tree, now also for ec6809):
+IRQSvc uses its own scratch word irqWbuf.
+
+  static storage:   IFNE picothing+ec6809  irqWbuf rmb 2  ENDC
+  IRQSvc Rx count:  std/ldd/addd/std <irqWbuf   (instead of <regWbuf)
+
+Three lines changed from "IFNE picothing" to "IFNE picothing+ec6809".
+
+
+2. BUG 2: AN OVERRUN HANGS UP THE LINE AND KILLS THE SHELL
+----------------------------------------------------------
+Where: the receive error path, labels ChkParty / ChkOvRun.
+
+The status register is in B. The original code was:
+
+  ChkParty  bitb #Stat.Par      parity error?
+            beq  ChkOvRun
+            lda  #ParityEr
+  ChkOvRun  bita #Stat.Ovr      overrun error?   <- tests A, not B
+            ...
+            ora  <V.ERR          A ORed into the error bits
+            sta  <V.ERR
+
+Without a parity error, A still held the page of the static memory (the
+direct page). The overrun test looked at the wrong register, and that
+page value was ORed into V.ERR. It could set DCDLstEr ("carrier lost"):
+SCF then hung up the path, and the shell on the console died.
+
+Fix:
+  ChkParty  clra                no error bits yet
+            bitb #Stat.Par      parity error?
+            beq  ChkOvRun
+            lda  #ParityEr
+  ChkOvRun  bitb #Stat.Ovr      overrun error?   <- B, the status
+            ...
+
+
+3. OTHER DIFFERENCES
+--------------------
+  - header comment: "Created for Corsham 6809" became "Created"
+  - nothing else in the code
+
+
+4. THE DESCRIPTOR term_sc6850 (EC-6809 copy)
+--------------------------------------------
+level1/ec6809/modules/term_sc6850.asm differs from the generic one only
+in the conditional: "ifne ec6809" instead of "ifne corsham" selects
+
+  IT.BAU  STOP2+WORD8+B4800   (generic: STOP1+WORD8+B9600)
+
+Port $EEA0 (HwBASE from the recipe), page pause on (Pauses = 1), 80 x 25
+in IT.COL/IT.ROW. Assembled with TNum=0 or TNum=1 it is called T0 or T1,
+otherwise Term.
+
+Note: this driver does not program the speed. Its SetPort code is
+commented out, so IT.BAU and IT.PAR are only stored. At Init the 6850
+control register gets $91: Rx interrupt on, 8 data bits, no parity, 2
+stop bits, clock divide by 16 (CR1-CR0 = 01; the source comment says
+"divide-by-1", which is wrong). The real line speed comes from the 6850
+clock on the I/O board.
+
+
+5. LIMITS THAT ARE NOT BUGS
+---------------------------
+  - The 6850 has a one-character receive buffer. Under NitrOS-9 Level 1
+    characters can be lost at 9600 baud when the system is busy (disk,
+    other interrupts): an overrun, now reported correctly as a read
+    error. A long Kermit transfer on the 6850 ran about 670 packets, then
+    ended on a read error (the OS-9 Kermit stops on a read error).
+  - No RTS flow control: the 6551 code for it is commented out in the
+    driver. With an overrun the PC is not told to wait.
+  - For file transfers use the 68681 line /t1 (sc68681, hardware RTS/CTS,
+    FIFO): see sc68681_memo.txt.

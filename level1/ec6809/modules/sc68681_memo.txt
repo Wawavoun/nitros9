@@ -1,0 +1,194 @@
+EC-6809 68681 DUART DRIVER sc68681 - MEMO
+=========================================
+2026-11-26, NitrOS-9 Level 1 and Level 2, branch ec6809
+
+Status: edition 7, tested on the board (list, copy, Kermit at 19200).
+On GitHub: driver edition 6 in 158568b3, edition 7 in 9415abe8, Level 2
+recipe in 8b189565.
+
+
+1. WHAT IT IS
+-------------
+An interrupt-driven SCF driver for the 68681 DUART of the EC-6809 CPU
+board, with hardware RTS/CTS flow control done by the 68681 itself.
+It is meant as a second serial line for file transfer (Kermit) while the
+console stays on the 6850 (/Term). Port A is used as /t1.
+
+It is not in OS9Boot. Load it by hand after boot:
+  load sc68681m sc68681 t1
+  iniz t1                  (optional: the first open does it too)
+  deiniz t1                to release the port and its interrupt
+
+Files:
+  level1/ec6809/modules/sc68681.asm       driver
+  level1/ec6809/modules/sc68681m.asm      shared data module
+  level1/ec6809/modules/term_sc68681.asm  descriptor T1 (port A)
+  recipes/ec6809/ec6809.mak, recipes/ec6809_l2/ec6809_l2.mak:
+                                          CMDS += sc68681m sc68681 t1
+
+Module sizes: sc68681 869 bytes, sc68681m 34, t1 62.
+Level 1 and Level 2 need their own sc68681 binary (it reads process
+descriptor fields, which are at other offsets in Level 2). sc68681m and
+t1 are the same for both.
+
+
+2. WIRING
+---------
+68681 base $EF60 (port A), port B = base + 8 ($EF68).
+The 68681 /IRQ goes to the CPU IRQ line.
+
+  68681 pin   function     PC side (through the line drivers)
+  ---------   ---------    -----------------------------------
+  TxDA        data out  -> RxD
+  RxDA        data in   <- TxD
+  OP0         RTS (A)   -> CTS      the board may receive
+  IP0         CTS (A)   <- RTS      the PC may receive
+  GND                   -- GND
+
+For port B: TxDB / RxDB, RTS = OP1, CTS = IP1.
+
+RTS and CTS cross over, like TxD and RxD. Both must be wired: with MR2
+TxCTS the 68681 sends nothing while its CTS input is negated.
+
+
+3. UART PARAMETERS
+------------------
+Crystal 3.6864 MHz. Baud rate set 2 (ACR bit 7 = 1).
+WARNING: the ACR baud set is shared by port A and port B.
+
+Descriptor T1 (edition 4):
+  port      $EF60 (port A; $EF68 would be port B)
+  IT.BAU    7 = 19200 (the default since 2026-11-24)
+            0=110 1=300 2=600 3=1200 4=2400 5=4800 6=9600 7=19200
+            (CSR codes $11 $44 $55 $66 $88 $99 $BB $CC; an invalid value
+            gives 9600)
+  IT.PAR    $B3 = 8 data bits, no parity, 2 stop bits
+            bit 7 = 1: value valid, bits 6-5 = 01: 2 stop bits,
+            bits 4-0 go to MR1 (parity and word length)
+  IT.PAU    0: no end-of-page pause (it is a data line, SCF would wait
+            for a key every 24 lines)
+  IT.XON/XOFF  0, no software flow control
+
+What the driver writes at Init:
+  CR    reset Rx, reset Tx, reset error status
+  ACR   $80 (from sc68681m): baud set 2, no input port change interrupt
+  OPR   set bit OP0 (port A) or OP1 (port B): RTS asserted once
+  CSR   from IT.BAU ($CC for 19200)
+  MR1   $93 = $13 (8 bits, no parity) + $80 RxRTS
+  MR2   $1F = $0F (2 stop bits) + $10 TxCTS
+  CR    $05 enable Rx and Tx, then the Rx FIFO is flushed
+  IMR   Rx interrupt of the port on
+
+Hardware flow control, both done by the 68681:
+  RxRTS (MR1 bit 7)  the 68681 negates RTS when its receive FIFO is full
+  TxCTS (MR2 bit 4)  the 68681 waits for CTS before each character
+
+
+4. HOW IT WORKS
+---------------
+Buffers: 256 bytes in, 256 bytes out, in the driver static storage.
+Pointers are bytes: INCB wraps from 255 to 0, and the buffers are indexed
+with ABX (B,X is a signed offset and was a bug, see 6).
+
+Receive (interrupt)
+  - DIRQI empties the whole Rx FIFO (3 characters + shift register) in
+    one interrupt, then wakes the reader once
+  - errors (break, framing, parity, overrun) go into V.ERR; the next read
+    returns E$Read
+  - Ctrl-C, Ctrl-Q, pause key: signal or pause, as in the other drivers
+  - at 128 bytes in the buffer (BHIGH) the Rx interrupt is turned off:
+    the FIFO fills and the 68681 negates RTS, the PC stops
+  - at 64 bytes (BLOW) the read routine turns it on again
+  - SS.SSig: one signal when data arrives (Kermit uses it)
+
+Transmit
+  - the write routine puts the character in the buffer, turns on the Tx
+    interrupt if it is off, and sends at once if TxRDY is set (TXKICK)
+  - DIRQO sends one character per Tx interrupt, turns the interrupt off
+    when the buffer is empty, wakes a waiting writer at 223 bytes left
+  - with TxCTS, TxRDY stays clear while CTS is negated, so no interrupt
+    comes until the PC is ready
+
+Sleeping (read with empty buffer, write with full buffer, close)
+  - F$Sleep until the interrupt sends S$Wake. The S$Wake stays in
+    P$Signal (the kernel handles signals only on the return to user
+    state), so the driver clears it there and does not return it as an
+    error (that was error #001)
+  - close waits for the output buffer to drain; a real signal drops the
+    rest of the output but still releases the port and the interrupt
+
+IMR and ACR are write-only in the 68681. Their copies live in the data
+module sc68681m, so port A and port B drivers share them. The driver
+links sc68681m at Init: it must be loaded first.
+
+GetStat: SS.Ready (byte count in B), SS.EOF.
+SetStat: SS.SSig, SS.Relea. Others: E$UnkSvc (SCF ignores it).
+
+Interrupt polling entry: status register = base + 5 (ISR), mask = the
+port's TxRDY and RxRDY bits, priority 100.
+
+
+5. KERMIT
+---------
+OS-9 Kermit (nitros9-apps/kermit, version 21 release 5).
+
+Packet length: 94 bytes at most (MAXPACKSIZ in os9inc.h). The OS-9 Kermit
+always offers 94 for receiving and uses what the PC asks for sending.
+It has no long packets and no sliding windows: it waits for an ACK
+after every packet. Bigger packets would need code changes (long packet
+format, bigger buffers, stronger check).
+
+On the board, line /t1, binary (i):
+  kermit -ril /t1              receive file(s) from the PC
+  kermit -sil /t1 file ...     send file(s) to the PC
+  kermit -kil /t1 >/nil        receive and throw away (speed test)
+  Add F to keep the file name case, X to disable XON/XOFF.
+  The command letter comes first, then the flags, then the line.
+
+After a binary receive, set the attributes before loading a module:
+  attr file r w e pr pe        (else load gives #214)
+  ident file                   checks the CRC
+
+On the PC, C-Kermit:
+  set line /dev/ttyUSB0        (your adapter)
+  set speed 19200
+  set flow-control rts/cts     (abbreviation: set flow rts)
+  set carrier-watch off
+  set file type binary
+  set receive packet-length 94 (else the board may send only 90)
+  send file                    (board in -ril)
+  receive                      (board in -sil file)
+
+Speed measured: about 900 characters per second at 19200, limited by the
+CPU and the stop-and-wait protocol, not by the line. Draining the Rx
+FIFO per interrupt did not change it. Not yet done: the /nil test to see
+whether the disk writes or Kermit itself are the limit.
+
+
+6. HISTORY OF THE FIXES (why the code is like this)
+---------------------------------------------------
+Edition 6 (2026-11-24):
+  - hardware RTS/CTS by the 68681 (MR1 RxRTS, MR2 TxCTS); the software
+    RTS watermarks and the IPCR CTS interrupt removed
+  - SS.Ready returns the count, SS.SSig and SS.Relea added
+  - the IRQ routine clears carry when it handled the interrupt
+  - F$Link of sc68681m with A = 0 (any type)
+  - S$Wake cleared after F$Sleep (was error #001)
+  - ABX for the buffers: with B,X the buffers were read and written 128
+    bytes too low from position 128 on (hang after about 50 characters)
+  - Y (SCF's path descriptor) kept across TXKICK
+  - DIRQI drains the whole FIFO per interrupt
+Edition 7 (2026-11-26), same behaviour:
+  - the no-op ANDB #$FF after each pointer INCB removed
+  - IMR written only when the Rx or Tx interrupt is really off, not on
+    every character (about 30-35 cycles saved per character each way)
+  - short branches where in range
+
+
+7. POSSIBLE LATER
+-----------------
+  - 38400 baud: needs baud set 1 (ACR bit 7 = 0) and its CSR codes; the
+    set is shared with port B
+  - several characters per Tx interrupt (DIRQO loop while TxRDY)
+  - a descriptor for port B ($EF68)
+  - long packets in OS-9 Kermit

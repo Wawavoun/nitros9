@@ -90,13 +90,9 @@ CMDS += $(BINCMDS)
 # by hand after boot with  load sc68681m sc68681 t1
 CMDS += sc68681m sc68681 t1
 
-# 6845 screen on the I/O board, output only for now. Not in OS9Boot: load
-# it by hand after boot with  load ec6809_6845 v1
-CMDS += ec6809_6845 v1
-
-# PS/2 keyboard on the CPU board VIA, input only for now, echo on Term.
-# Not in OS9Boot: load it by hand after boot with  load ec6809_kbd k1
-CMDS += ec6809_kbd k1
+# Console driver: 6845 screen and PS/2 keyboard together. Not in OS9Boot
+# for now: load it by hand after boot with  load ec6809_con con
+CMDS += ec6809_con con
 
 # BASIC09 comes from the sibling nitros9-languages checkout, when present.
 # The same binaries run at Level 1 and Level 2. gfx/gfx2 are CoCo graphics
@@ -253,10 +249,7 @@ $(MODDIR)/term_sc6850.dt: term_sc6850.asm | $(MODDIR)
 $(MODDIR)/t1: term_sc68681.asm | $(MODDIR)
 	$(AS) $< $(ASOUT)$@ $(AFLAGS)
 
-$(MODDIR)/v1: term_ec6809_6845.asm | $(MODDIR)
-	$(AS) $< $(ASOUT)$@ $(AFLAGS)
-
-$(MODDIR)/k1: term_ec6809_kbd.asm | $(MODDIR)
+$(MODDIR)/con: term_ec6809_con.asm | $(MODDIR)
 	$(AS) $< $(ASOUT)$@ $(AFLAGS)
 
 # Lean /Nil pseudo-device (NIL selects /Nil over the /Zero default)
