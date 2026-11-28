@@ -83,7 +83,8 @@ in the conditional: "ifne ec6809" instead of "ifne corsham" selects
 
 Port $EEA0 (HwBASE from the recipe), page pause on (Pauses = 1), 80 x 25
 in IT.COL/IT.ROW. Assembled with TNum=0 or TNum=1 it is called T0 or T1,
-otherwise Term.
+otherwise Term. Since 2026-11-28 the recipes build it as T0
+(t0_sc6850.dt, -DTNum=0): the console Term is the screen and keyboard.
 
 Note: this driver does not program the speed. Its SetPort code is
 commented out, so IT.BAU and IT.PAR are only stored. At Init the 6850

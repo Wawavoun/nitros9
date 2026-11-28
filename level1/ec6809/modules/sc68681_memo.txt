@@ -12,7 +12,8 @@ recipe in 8b189565.
 An interrupt-driven SCF driver for the 68681 DUART of the EC-6809 CPU
 board, with hardware RTS/CTS flow control done by the 68681 itself.
 It is meant as a second serial line for file transfer (Kermit) while the
-console stays on the 6850 (/Term). Port A is used as /t1.
+console is on the screen and keyboard (/Term, ec6809_con), and the 6850
+is /t0. Port A of the 68681 is used as /t1.
 
 It is not in OS9Boot. Load it by hand after boot:
   load sc68681m sc68681 t1

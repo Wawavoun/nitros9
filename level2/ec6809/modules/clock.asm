@@ -296,9 +296,11 @@ LinkOk              sty       <D.Clock2 save Clock2 entry point
 
 * VIA T1: continuous, TkPerSec interrupts a second
                     ldx       #VIA0Base
-                    lda       #%01111111 disable every VIA interrupt
+* Only T1 is touched: the console keyboard (ec6809_con) uses CA1 of this
+* VIA and may already be set up.
+                    lda       #T1Flag   disable the T1 interrupt
                     sta       VIAIER,x
-                    sta       VIAIFR,x  and clear any that are pending
+                    sta       VIAIFR,x  and clear its flag
                     lda       VIAACR,x
                     anda      #%00111111 T1 continuous, PB7 not driven
                     ora       #%01000000

@@ -63,12 +63,15 @@ KERNEL   = krn krnp2
 SYSMODS  = ioman init sysgo sysgo_rom
 CLOCKS   = clock clock2_ec6809rtc
 RBF      = rbf.mn rbec6809spi.dr ddh0.dd h0.dd h1.dd
-SCF      = scf.mn sc6850.dr term_sc6850.dt nil.dr nil.dd
+# Console Term: 6845 screen + PS/2 keyboard (ec6809_con). The 6850 serial
+# line is T0 (startup runs a rescue shell on it).
+SCF      = scf.mn ec6809_con.dr term_con.dt sc6850.dr t0_sc6850.dt nil.dr nil.dd
 PIPE     = pipeman.mn piper.dr pipe.dd
 MODULES  = $(BOOTERS) $(KERNEL) $(SYSMODS) $(CLOCKS) $(RBF) $(SCF) $(PIPE)
 
 BOOTROM  = krn krnp2 init boot_ec6809spi
-BOOTFILE = ioman sysgo clock clock2_ec6809rtc scf.mn sc6850.dr term_sc6850.dt \
+BOOTFILE = ioman sysgo clock clock2_ec6809rtc scf.mn ec6809_con.dr term_con.dt \
+           sc6850.dr t0_sc6850.dt \
            nil.dr nil.dd rbf.mn rbec6809spi.dr ddh0.dd h0.dd h1.dd $(WHICHSHELL)
 
 # Commands
@@ -89,10 +92,6 @@ CMDS += $(BINCMDS)
 # 68681 port A on the CPU board, hardware RTS/CTS. Not in OS9Boot: load it
 # by hand after boot with  load sc68681m sc68681 t1
 CMDS += sc68681m sc68681 t1
-
-# Console driver: 6845 screen and PS/2 keyboard together. Not in OS9Boot
-# for now: load it by hand after boot with  load ec6809_con con
-CMDS += ec6809_con con
 
 # BASIC09 comes from the sibling nitros9-languages checkout, when present.
 ifneq ($(wildcard $(LANGUAGES)/basic09),)
@@ -224,14 +223,14 @@ $(MODDIR)/h0.dd: rbdesc.asm | $(MODDIR)
 $(MODDIR)/h1.dd: rbdesc.asm | $(MODDIR)
 	$(AS) $< $(ASOUT)$@ $(AFLAGS) -DDNum=1
 
-$(MODDIR)/term_sc6850.dt: term_sc6850.asm | $(MODDIR)
-	$(AS) $< $(ASOUT)$@ $(AFLAGS) -DHwBASE=0xEEA0
+$(MODDIR)/t0_sc6850.dt: term_sc6850.asm | $(MODDIR)
+	$(AS) $< $(ASOUT)$@ $(AFLAGS) -DHwBASE=0xEEA0 -DTNum=0
 
 $(MODDIR)/t1: term_sc68681.asm | $(MODDIR)
 	$(AS) $< $(ASOUT)$@ $(AFLAGS)
 
-$(MODDIR)/con: term_ec6809_con.asm | $(MODDIR)
-	$(AS) $< $(ASOUT)$@ $(AFLAGS)
+$(MODDIR)/term_con.dt: term_ec6809_con.asm | $(MODDIR)
+	$(AS) $< $(ASOUT)$@ $(AFLAGS) -DTERMNAME=1
 
 # Lean /Nil pseudo-device (NIL selects /Nil over the /Zero default)
 $(MODDIR)/nil.dr: nzdrv.asm | $(MODDIR)

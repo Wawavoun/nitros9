@@ -4,7 +4,8 @@ EC-6809 CONSOLE DRIVER ec6809_con - MEMO
 
 Status: edition 1 tested OK on the board on 2026-11-28 (echo on screen,
 page pause, Ctrl-C, ESC = end of file). Edition 2 (faster, see 6) tested OK
-on 2026-11-28 too. Not committed.
+on 2026-11-28 too (commit 61a8618e). Since then it is the BOOT CONSOLE
+(/Term, see 9), tested at boot on 2026-11-28 (Level 1).
 
 
 1. WHAT IT IS
@@ -20,8 +21,8 @@ removed from the tree (they stay in the git history):
   ec6809_kbd  + K1   keyboard only   (tested, commit 5571c552)
 The code of both was copied into ec6809_con, with two changes (see 6).
 
-The boot console is still the 6850 (/Term). ec6809_con is loaded by
-hand after boot.
+Boot console: the descriptor is assembled as Term and both modules are in
+OS9Boot (see 9). The 6850 is T0, with a rescue shell on it.
 
 
 2. FILES
@@ -55,7 +56,7 @@ All these addresses are in the I/O area $E000-$EFFF: the kernel keeps it
 out of the RAM pool, and Level 2 on the V6 board does not translate it.
 
 
-4. USE (test by hand, boot console stays on the 6850)
+4. USE BY HAND (before it was the boot console; for a test build only)
 ------------------------------------------------------
   attr ec6809_con r w e pr pe        (after a Kermit transfer)
   attr con r w e pr pe
@@ -191,17 +192,21 @@ Differences from ESS540:
   Ctrl-X $18, Ctrl-D $04, Ctrl-A $01)
 
 
-9. BEFORE IT CAN BE THE BOOT CONSOLE
-------------------------------------
+9. BOOT CONSOLE (done and tested at boot 2026-11-28, Level 1)
+--------------------------------------------------------------
 a) Clock: under Level 1 the clock module starts at the first F$STime,
-   made by sysgo AFTER the console is opened. Its init writes $7F to the
-   VIA IER and IFR, which turns off CA1: the keyboard would be dead after
-   boot. Fix: the clock writes $40 (T1 only) instead of $7F. Level 1 and
-   Level 2 clocks both write $7F today.
-b) Names: assemble Con with -DTERMNAME=1 (module Term), and the 6850
-   descriptor with TNum=0 (module T0). Both in OS9Boot.
-c) Rescue: start a shell on the 6850 from startup (shell <>>>/t0&), so
-   minicom can always take control if the keyboard is missing.
+   made by sysgo AFTER the console is opened. Its init wrote $7F to the
+   VIA IER and IFR, which turned off CA1: the keyboard would have been
+   dead after boot. Now the Level 1 and Level 2 clocks write $40 (T1
+   only).
+b) Names: the recipes build term_con.dt from term_ec6809_con.asm with
+   -DTERMNAME=1 (module Term) and t0_sc6850.dt from term_sc6850.asm with
+   -DTNum=0 (module T0). Both, with ec6809_con and sc6850, are in OS9Boot.
+   The con/ec6809_con files are no longer in CMDS.
+c) Rescue: level1/ec6809/startup and level2/ec6809/startup end with
+   shell <>>>/t0&   so minicom can always take control if the keyboard
+   is missing. About 1.4 KB of RAM in Level 1. To remove once the console
+   is trusted.
 d) Boot ROM and kernel crash messages stay on the serial line.
 
 

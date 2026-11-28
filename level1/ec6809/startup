@@ -4,3 +4,6 @@ echo *   on the Elektor EC-6809    *
 echo
 date -t
 
+* Rescue shell on the 6850 serial line (T0), in case the screen console
+* or its keyboard fails. To remove once the console is trusted.
+shell <>>>/t0&
