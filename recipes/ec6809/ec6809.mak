@@ -7,7 +7,7 @@
 #             The upper 4 KB goes at $F000-$FFFF.
 #   io_eprom_nos9.bin  24 KB, the NitrOS-9 part of the I/O board EPROM,
 #             pages $10-$3F of an AT28C256 (chip bytes $2000-$7FFF), with
-#             its listing io_eprom_nos9.lst. Join it by hand after the
+#             its listing .lst/io_eprom_nos9.lst. Join it by hand after the
 #             8 KB FLEX part (IO_EPROM_V6.bin) to program the chip.
 #   bootfile  OS9Boot: ioman sysgo clocks SCF RBF shell_21
 #   $(DSKIMAGE)  disk image with OS9Boot, CMDS, SYS, DEFS and startup,
@@ -33,6 +33,11 @@ LEVEL = 1
 MACHINE ?= EC-6809
 MODDIR = .mods
 include ../rules.mak
+
+# Assembler listings: one file per module in .lst/ (with the symbol table)
+LISTDIR = .lst
+ASOUT   = --list=$(LISTDIR)/$(@F).lst --symbols -o
+$(shell mkdir -p $(LISTDIR))
 
 # Assembler search: the recipe dir, the port dir (port defsfile, which sets
 # Level), the port defs dir (so level1/cmds/defsfile's "use ../defsfile"
@@ -153,7 +158,7 @@ bootrom: $(addprefix $(MODDIR)/,$(BOOTROM) rel)
 	@ls -l $@
 
 $(IOROM): $(L1PD)/ioeprom/io_eprom_nos9.asm
-	$(IOROMAS) -o$@ -l$(basename $@).lst $<
+	$(IOROMAS) -o$@ -l$(LISTDIR)/$(basename $@).lst $<
 	@ls -l $@
 
 bootfile: $(addprefix $(MODDIR)/,$(BOOTFILE))
@@ -273,6 +278,7 @@ info:
 
 clean:
 	$(RM) bootrom bootrom_p1 io_eprom_nos9.bin io_eprom_nos9.lst bootfile buildinfo helpmsg inetd.conf *.dsk *.sd *.list *.map
+	-rm -rf $(LISTDIR)
 	-rm -rf $(OBJDIR) $(LIBDIR) $(MODDIR) $(DEFDIR)
 
 .PHONY: all banner modules cmds info clean libs

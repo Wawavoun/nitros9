@@ -37,6 +37,11 @@ MACHINE ?= EC-6809 V6
 MODDIR = .mods
 include ../rules.mak
 
+# Assembler listings: one file per module in .lst/ (with the symbol table)
+LISTDIR = .lst
+ASOUT   = --list=$(LISTDIR)/$(@F).lst --symbols -o
+$(shell mkdir -p $(LISTDIR))
+
 # Assembler search. level2/ec6809/defs comes before level1/ec6809/defs so
 # that level1/cmds/defsfile ("use ../defsfile") resolves to the Level 2
 # port defsfile; level1/ec6809/defs then gives ec6809.d.
@@ -149,7 +154,7 @@ cmds: $(addprefix $(MODDIR)/,$(CMDS_DISK))
 
 # Boot ROM: a raw 4 KB image for $F000-$FFFF.
 bootrom: $(L2PMD)/rom_ec6809.asm
-	$(ASROM) $(AFLAGS) $< -o$@ -lbootrom.lst
+	$(ASROM) $(AFLAGS) $< -o$@ -l$(LISTDIR)/bootrom.lst
 	@SIZE=$$(wc -c <$@) ; \
 	if [ $$SIZE -ne 4096 ] ; then \
 		echo "bootrom is $$SIZE bytes; it must be 4096" ; \
@@ -297,6 +302,6 @@ info:
 
 clean:
 	$(RM) bootrom bootrom.lst bootfile buildinfo helpmsg *.dsk *.sd *.list *.map
-	-rm -rf $(OBJDIR) $(LIBDIR) $(MODDIR) $(DEFDIR)
+	-rm -rf $(OBJDIR) $(LIBDIR) $(MODDIR) $(DEFDIR) $(LISTDIR)
 
 .PHONY: all banner modules cmds info clean libs

@@ -2,3 +2,4 @@
 bootrom
 bootrom.lst
 *.sd
+.lst/
