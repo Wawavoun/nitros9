@@ -57,7 +57,11 @@
                     use       dwread/dwread_picothing.asm
                   ENDC
 
-                  IFEQ    BECKER+JMCPBCK+ARDUINO+BECKERTO+SY6551N+BAUD38400+wildbits+MEGAMINIMPI+picothing
+                  IFNE    ec6809
+                    use       dwread/dwread_ec6809.asm
+                  ENDC
+
+                  IFEQ    BECKER+JMCPBCK+ARDUINO+BECKERTO+SY6551N+BAUD38400+wildbits+MEGAMINIMPI+picothing+ec6809
                     ifeq      H6309
                     use dwread/dwread_bb6809.asm
                     else

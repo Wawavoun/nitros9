@@ -98,6 +98,13 @@ CMDS += $(BINCMDS)
 # by hand after boot with  load sc68681m sc68681 t1
 CMDS += sc68681m sc68681 t1
 
+# DriveWire on 68681 port A (same port as t1: deiniz t1 first). Not in
+# OS9Boot: load it by hand after boot with  load dwio rbdw x0 x1 x2 x3
+# 38400 baud. Interrupts are masked during each DriveWire exchange (the
+# standard behaviour): dwio's periodic server poll runs from an interrupt
+# and, with NOINTMASK, cut into other exchanges (opening /N failed).
+CMDS += dwio rbdw x0 x1 x2 x3 dw
+
 # BASIC09 comes from the sibling nitros9-languages checkout, when present.
 ifneq ($(wildcard $(LANGUAGES)/basic09),)
 vpath %.asm $(LANGUAGES)/basic09
@@ -233,6 +240,17 @@ $(MODDIR)/t0_sc6850.dt: term_sc6850.asm | $(MODDIR)
 
 $(MODDIR)/t1: term_sc68681.asm | $(MODDIR)
 	$(AS) $< $(ASOUT)$@ $(AFLAGS)
+
+$(MODDIR)/dwio: dwio.asm | $(MODDIR)
+	$(AS) $< $(ASOUT)$@ $(AFLAGS)
+$(MODDIR)/x0: dwdesc.asm | $(MODDIR)
+	$(AS) $< $(ASOUT)$@ $(AFLAGS) -DDNum=0
+$(MODDIR)/x1: dwdesc.asm | $(MODDIR)
+	$(AS) $< $(ASOUT)$@ $(AFLAGS) -DDNum=1
+$(MODDIR)/x2: dwdesc.asm | $(MODDIR)
+	$(AS) $< $(ASOUT)$@ $(AFLAGS) -DDNum=2
+$(MODDIR)/x3: dwdesc.asm | $(MODDIR)
+	$(AS) $< $(ASOUT)$@ $(AFLAGS) -DDNum=3
 
 $(MODDIR)/term_con.dt: term_ec6809_con.asm | $(MODDIR)
 	$(AS) $< $(ASOUT)$@ $(AFLAGS) -DTERMNAME=1
