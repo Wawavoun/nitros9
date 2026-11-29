@@ -29,6 +29,10 @@
 ;*   - the video address is $E000 + (address AND $07FF), used as is with
 ;*     ,X (no 16-bit offset), and computed inline for each character
 ;*   - 128-byte key buffer: the static storage fits one 256-byte page
+;* Edition 3, 2026-Nov-29: port A input latching on (VIA ACR bit 0). Without
+;*   it the IRQ read the pins after the Arduino had already put the next
+;*   byte there: an H19 arrow (ESC A) came in as "AA". The clock only
+;*   changes ACR bits 7-6, so the latch bit stays set.
 ;*----------------------------------------------------------------------------*
 
             nam         ec6809_con
@@ -85,7 +89,7 @@ DatSiz      equ         .
 ;*---------------------------------------------------------------------------
 
 Rev         set         0
-Edition     set         2
+Edition     set         3
 TypLng      set         Drivr+Objct
 AtrRev      set         ReEnt+Rev
 
@@ -129,6 +133,9 @@ CInit       clr         IPTRH,U         ; empty buffer
             lda         VIAPCR,X
             ora         #$01            ; CA1 active on the rising edge
             sta         VIAPCR,X
+            lda         VIAACR,X
+            ora         #$01            ; port A latched at the CA1 edge: the key
+            sta         VIAACR,X        ;    is read as it was at the strobe
             lda         #CA1Flag        ; CA1 interrupt off for now
             sta         VIAIER,X
             lda         VIAREGA,X       ; drop a key already waiting (clears CA1)

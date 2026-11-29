@@ -33,8 +33,9 @@ level1/ec6809/defs/ec6809.d                CRTCBase, VRAMBase, VIAPCR
 recipes/ec6809/ec6809.mak                  CMDS += ec6809_con con
 recipes/ec6809_l2/ec6809_l2.mak            same for Level 2
 
-Built modules (in each recipe's .mods folder):
-  ec6809_con   1525 bytes  (edition 2; Level 1 and Level 2 binaries
+Built modules (in each recipe's .mods folder; in OS9Boot as
+ec6809_con.dr and term_con.dt since the boot console step):
+  ec6809_con   1531 bytes  (edition 3; Level 1 and Level 2 binaries
                             differ: they use process descriptor fields)
                static storage 185 bytes: one 256-byte page
   con            83 bytes  (same file for both levels)
@@ -51,6 +52,13 @@ Keyboard
   CA1              1 ms negative strobe from the Arduino; CA1 set on the
                    rising edge (end of strobe), as under FLEX (PCR bit 0)
   read of $EF81    gives the code and clears the CA1 flag
+  ACR bit 0        1 (edition 3): port A is latched at the CA1 edge, so
+                   the read gives the byte of the strobe even if the
+                   Arduino has already put the next one on the pins.
+                   The VIA holds one byte: the Arduino must still wait
+                   (about 3 ms) after each byte before the next strobe.
+                   Tested 2026-11-29 with the adapter firmware v0.04
+                   (option 8 = 3 ms): arrows arrive as 1B 41 ... 1B 44.
 
 All these addresses are in the I/O area $E000-$EFFF: the kernel keeps it
 out of the RAM pool, and Level 2 on the V6 board does not translate it.
@@ -82,7 +90,7 @@ Tests to do:
   mode        UPDAT. (read and write)
   port        $EC00 (the 6845); the VIA address is VIA0Base in ec6809.d
   IT.D2P      Con itself: the echo goes to the screen
-  IT.PAU      1, page pause after IT.PAG = 24 lines (tmode -pause: off)
+  IT.PAU      1, page pause after IT.PAG = 24 lines (tmode pau=0: off)
   IT.COL/ROW  80 / 24
   keys        BS $08, line delete Ctrl-X, EOF ESC $1B, reprint Ctrl-D,
               repeat Ctrl-A, pause Ctrl-W, interrupt Ctrl-C, quit Ctrl-Q
@@ -101,7 +109,8 @@ boot console step).
 6. HOW IT WORKS
 ---------------
 Init
-  - keyboard: port A input, PCR bit 0 = 1, CA1 interrupt off, one read
+  - keyboard: port A input, PCR bit 0 = 1, ACR bit 0 = 1 (port A latched),
+    CA1 interrupt off, one read
     of $EF81 to drop a waiting key, F$IRQ entry (status $EF8D, flip 0,
     mask $02, priority 100), then CA1 interrupt on ($82 to IER)
   - screen: 6845 loaded from the descriptor table, variables reset,
