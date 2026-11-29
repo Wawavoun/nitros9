@@ -8,6 +8,8 @@
 ;* 2026-May-04 by Ph.Roehr
 ;* 2026-Aug-06 IPCR dual-port registration
 ;* 2026-Nov-24 edition 3: hardware CTS, no IPCR registration any more
+;* 2026-Nov-29 edition 4: ACR copy $00, baud rate set 1: IT.BAU 7 is 38400
+;*                        (as DriveWire on the same port; set 2 gave 19200)
 ;*
 ;*-----------------------------------------------------------------------------
 
@@ -21,7 +23,7 @@
 tylg                set       Data
 atrv                set       ReEnt+rev
 rev                 set       $00
-edition             set       $03
+edition             set       $04
 
                     mod       eom,name,tylg,atrv,start,size
 
@@ -32,7 +34,7 @@ name                fcs       /sc68681m/
 
                     org       V.SCF
 ARTINT              fcb       $00         ; IMR $05 register copy
-ARTACR              fcb       $80         ; ACR $04 register copy ACR(7)=1
+ARTACR              fcb       $00         ; ACR $04 register copy ACR(7)=0: set 1
 size                equ       *
 
 start

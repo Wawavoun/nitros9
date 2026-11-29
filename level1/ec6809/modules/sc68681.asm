@@ -142,8 +142,10 @@ ModNamD     fcs         "sc68681"       ; module name
             fcb         Edition         ; module edition
 
 ;*---------------------------------------------------------------------------
-;* Baud rate code table, set 2 (ACR bit 7 = 1), 3.6864 MHz crystal.
-;* IT.BAU: 0=110 1=300 2=600 3=1200 4=2400 5=4800 6=9600 7=19200
+;* Baud rate code table, 3.6864 MHz crystal. The codes are the same in both
+;* 68681 sets except $CC: 19200 in set 2, 38400 in set 1. The set comes
+;* from the ACR copy in sc68681m (edition 4: set 1).
+;* IT.BAU: 0=110 1=300 2=600 3=1200 4=2400 5=4800 6=9600 7=38400
 ;*---------------------------------------------------------------------------
 
 TBAUDR       fcb         $11             ; 110 B baud rate codes
@@ -153,7 +155,7 @@ TBAUDR       fcb         $11             ; 110 B baud rate codes
              fcb         $88             ; 2400 B
              fcb         $99             ; 4800 B
              fcb         $BB             ; 9600 B
-             fcb         $CC             ; 19200 B
+             fcb         $CC             ; 38400 B (19200 in set 2)
 
 SharMem      fcs        'sc68681m'      ; shared memory module
 
@@ -224,7 +226,7 @@ AI05        sta         INTMO,U
 ;* --- WARNING---
 ;* THE BAUD RATE SET (ACR BIT 7) IS FOR BOTH CHANNELS A & B !!!
             ldx         DART0,U
-            lda         [ARTACRP,U]     ; ACR copy: $80 = set 2, no IP change IRQ
+            lda         [ARTACRP,U]     ; ACR copy: $00 = set 1, no IP change IRQ
             sta         ACR_D,X
             ldb         RTSBIT,U
             stb         OPRset_D,X      ; assert RTS; with RxRTS the 68681

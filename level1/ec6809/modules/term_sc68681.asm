@@ -2,7 +2,7 @@
 ;*
 ;* T1 - Device Descriptor for DUART port A (sc68681), hardware RTS/CTS.
 ;*
-;* Edition 4, 2026-Nov-24: 19200 baud, no end-of-page pause (SCF would wait
+;* Edition 4, 2026-Nov-24: IT.BAU 7, no end-of-page pause (SCF would wait
 ;* for a key on this line after every 24 lines).
 ;*
 ;*-----------------------------------------------------------------------------
@@ -67,8 +67,9 @@ AtrRev      set         ReEnt+Rev
 ;* For IT.PAR code just below
 ;* bit 7 stop bit (6-5) data valid / bit 6-5 01 2 stop - 00 1 stop / bit 4-3 parity / bit 2 odd/even / bit 1-0 bits per char
             fcb         $B3             ; IT.PAR  device initialization value (8 data/no par./2 stop)
-;* IT.BAU: 0=110 1=300 2=600 3=1200 4=2400 5=4800 6=9600 7=19200
-            fcb         $07             ; IT.BAU  baud rate ($07 = 19200 baud)
+;* IT.BAU: 0=110 1=300 2=600 3=1200 4=2400 5=4800 6=9600 7=38400
+;* (baud rate set 1, from the ACR copy in sc68681m edition 4)
+            fcb         $07             ; IT.BAU  baud rate ($07 = 38400 baud)
             fdb         ModNamTA        ; IT.D2P  offset to name of attached device
             fcb         $00             ; IT.XON  X-ON character (not defined)
             fcb         $00             ; IT.XOFF X-OFF character (not defined)

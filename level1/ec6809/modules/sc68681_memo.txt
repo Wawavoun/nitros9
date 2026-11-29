@@ -3,6 +3,8 @@ EC-6809 68681 DUART DRIVER sc68681 - MEMO
 2026-11-26, NitrOS-9 Level 1 and Level 2, branch ec6809
 
 Status: edition 7, tested on the board (list, copy, Kermit at 19200).
+Since 2026-11-29 (sc68681m edition 4) the line runs at 38400, the same
+speed as DriveWire on this port; not yet tested at 38400.
 On GitHub: driver edition 6 in 158568b3, edition 7 in 9415abe8, Level 2
 recipe in 8b189565.
 
@@ -54,13 +56,15 @@ TxCTS the 68681 sends nothing while its CTS input is negated.
 
 3. UART PARAMETERS
 ------------------
-Crystal 3.6864 MHz. Baud rate set 2 (ACR bit 7 = 1).
+Crystal 3.6864 MHz. Baud rate set 1 (ACR bit 7 = 0) since sc68681m
+edition 4; it was set 2 before. The codes are the same in both sets
+except $CC: 19200 in set 2, 38400 in set 1.
 WARNING: the ACR baud set is shared by port A and port B.
 
 Descriptor T1 (edition 4):
   port      $EF60 (port A; $EF68 would be port B)
-  IT.BAU    7 = 19200 (the default since 2026-11-24)
-            0=110 1=300 2=600 3=1200 4=2400 5=4800 6=9600 7=19200
+  IT.BAU    7 = 38400 (19200 with sc68681m edition 3 or older)
+            0=110 1=300 2=600 3=1200 4=2400 5=4800 6=9600 7=38400
             (CSR codes $11 $44 $55 $66 $88 $99 $BB $CC; an invalid value
             gives 9600)
   IT.PAR    $B3 = 8 data bits, no parity, 2 stop bits
@@ -72,9 +76,9 @@ Descriptor T1 (edition 4):
 
 What the driver writes at Init:
   CR    reset Rx, reset Tx, reset error status
-  ACR   $80 (from sc68681m): baud set 2, no input port change interrupt
+  ACR   $00 (from sc68681m): baud set 1, no input port change interrupt
   OPR   set bit OP0 (port A) or OP1 (port B): RTS asserted once
-  CSR   from IT.BAU ($CC for 19200)
+  CSR   from IT.BAU ($CC for 38400)
   MR1   $93 = $13 (8 bits, no parity) + $80 RxRTS
   MR2   $1F = $0F (2 stop bits) + $10 TxCTS
   CR    $05 enable Rx and Tx, then the Rx FIFO is flushed
@@ -152,7 +156,7 @@ After a binary receive, set the attributes before loading a module:
 
 On the PC, C-Kermit:
   set line /dev/ttyUSB0        (your adapter)
-  set speed 19200
+  set speed 38400
   set flow-control rts/cts     (abbreviation: set flow rts)
   set carrier-watch off
   set file type binary
@@ -188,8 +192,8 @@ Edition 7 (2026-11-26), same behaviour:
 
 7. POSSIBLE LATER
 -----------------
-  - 38400 baud: needs baud set 1 (ACR bit 7 = 0) and its CSR codes; the
-    set is shared with port B
+  - (done 2026-11-29) 38400 baud with baud set 1. Higher speeds would use the
+    68681 counter/timer as baud clock; the set is shared with port B
   - several characters per Tx interrupt (DIRQO loop while TxRDY)
   - a descriptor for port B ($EF68)
   - long packets in OS-9 Kermit
