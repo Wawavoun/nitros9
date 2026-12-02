@@ -97,6 +97,12 @@ CMDS += $(BINCMDS)
 # by hand after boot with  load sc68681m sc68681 t1
 CMDS += sc68681m sc68681 t1
 
+# AT45DB041E test on the I/O board (SPI CS3, /WP and /RST through the
+# PCA9554), the same source as Level 1. Slot 7 ($E000-$EFFF) is not
+# translated, so the program reaches the SPI master, the PCF8584 and
+# SPI_IMG ($EA18) at the same addresses. Programs page 2047 only.
+CMDS += at45tst
+
 # BASIC09 comes from the sibling nitros9-languages checkout, when present.
 # The same binaries run at Level 1 and Level 2. gfx/gfx2 are CoCo graphics
 # packages and are left out.
