@@ -3,6 +3,8 @@ EC-6809 68681 DUART DRIVER sc68681 - MEMO
 2026-11-26, NitrOS-9 Level 1 and Level 2, branch ec6809
 
 Status: edition 7, tested on the board (list, copy, Kermit at 19200).
+Edition 8 (2026-12-02, Kermit tested OK on the board): interrupt and quit
+keys checked first, on 8 bits, signal only (see 1, Receive).
 Since 2026-11-29 (sc68681m edition 4) the line runs at 38400, the same
 speed as DriveWire on this port; not yet tested at 38400.
 On GitHub: driver edition 6 in 158568b3, edition 7 in 9415abe8, Level 2
@@ -101,6 +103,12 @@ Receive (interrupt)
   - errors (break, framing, parity, overrun) go into V.ERR; the next read
     returns E$Read
   - Ctrl-C, Ctrl-Q, pause key: signal or pause, as in the other drivers
+  - edition 8: the interrupt and quit keys are checked before buffering,
+    on all 8 bits, and send their signal only (not buffered, no SS.SSig
+    signal). Before, the data-ready signal went first and the kernel
+    dropped the S$Intrpt / S$Abort (one pending signal a process), so
+    the shellplus history keys did not work on T1; and "anda #$7F" made
+    a binary $83 / $85 send a signal. Raw mode (keys set to 0): no change.
   - at 128 bytes in the buffer (BHIGH) the Rx interrupt is turned off:
     the FIFO fills and the 68681 negates RTS, the PC stops
   - at 64 bytes (BLOW) the read routine turns it on again

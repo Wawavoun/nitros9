@@ -39,6 +39,13 @@
 ;*   - ARTINCH and ARTOUTC write IMR only when the Rx or Tx interrupt is
 ;*     really off, not on every character.
 ;*   - Short branches where the target is in range (DIRQ, one DINTOFF).
+;* Edition 8, 2026-Dec-02:
+;*   - The interrupt and quit keys are checked before the character is
+;*     buffered and send their signal only: no buffering, no SS.SSig
+;*     data-ready signal. That signal, sent first, was the pending one and
+;*     the kernel dropped S$Intrpt / S$Abort (shellplus history keys).
+;*   - The interrupt, quit and pause checks compare all 8 bits: with
+;*     "anda #$7F" a binary $83 / $85 sent S$Intrpt / S$Abort.
 ;*
 ;* Load it after boot:  load sc68681m sc68681 t1
 ;*
@@ -128,7 +135,7 @@ DatSiz      equ         .
 ;*---------------------------------------------------------------------------
 
 Rev         set         0               ; (0..15)
-Edition     set         7               ; (0..255)
+Edition     set         8               ; (0..255)
 TypLng      set         Drivr+Objct
 AtrRev      set         ReEnt+Rev
 
@@ -531,7 +538,24 @@ DI05        lda         SR_D,Y          ; status of the next character
 DI10        lda         RHR_D,Y         ; get character from receiver
             sta         SAVCHAR,U
 
-            ldb         ICNT,U
+;* The interrupt and quit keys are checked first, on all 8 bits: they send
+;* their signal only, and are neither buffered nor followed by the
+;* data-ready signal (a process keeps one pending signal: the data-ready
+;* one sent first made the kernel drop S$Intrpt / S$Abort). In raw mode
+;* (V.INTR / V.QUIT = 0) no byte matches: a null is never checked.
+            beq         DI20            ; null: plain data
+            ldb         #S$Intrpt       ; (INTERRUPT SIGNAL)
+            cmpa        V.INTR,U        ; keyboard interrupt?
+            beq         DI15            ; .Y
+            ldb         #S$Abort        ; (ABORT SIGNAL)
+            cmpa        V.QUIT,U        ; keyboard abort?
+            bne         DI20            ; .N, plain data
+DI15        lda         V.LPRC,U        ; last process to use the port
+            beq         DI20            ; .none: keep the key as data
+            os9         F$Send          ; signal it, the key is consumed
+            bra         DI90
+
+DI20        ldb         ICNT,U
             cmpb        #BFULL          ; buffer already full?
             blo         DI50
             lda         V.ERR,U         ; .Y, overrun error, character lost
@@ -558,24 +582,14 @@ DI55        lda         SSigPID,U       ; data-ready signal wanted?
             ldb         SSigSig,U
             os9         F$Send
 
-DI60        lda         SAVCHAR,U
-            anda        #$7F
+;* The pause key stays buffered (SCF ends a pause when it reads it).
+DI60        lda         SAVCHAR,U       ; all 8 bits
             beq         DI90            ; pass nulls thru
             cmpa        V.PCHR,U        ; pause character?
-            bne         DI65            ; .N
+            bne         DI90            ; .N
             ldx         V.DEV2,U        ; get address of output device
             beq         DI90            ; .none
             sta         V.PAUS,X        ; request pause
-            bra         DI90
-DI65        ldb         #S$Intrpt       ; (INTERRUPT SIGNAL)
-            cmpa        V.INTR,U        ; keyboard interrupt?
-            beq         DI70            ; .Y
-            ldb         #S$Abort        ; (ABORT SIGNAL)
-            cmpa        V.QUIT,U        ; keyboard abort?
-            bne         DI90            ; .N
-DI70        lda         V.LPRC,U        ; signal the last process
-            beq         DI90
-            os9         F$Send
 
 DI90        lda         [ARTINTP,U]     ; Rx interrupt still on?
             bita        INTMI,U
