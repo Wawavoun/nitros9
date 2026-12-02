@@ -105,6 +105,11 @@ CMDS += sc68681m sc68681 t1
 # and, with NOINTMASK, cut into other exchanges (opening /N failed).
 CMDS += dwio rbdw x0 x1 x2 x3 dw
 
+# AT45DB041E test on the I/O board (SPI CS3, /WP and /RST through the
+# PCA9554). Drives the SPI master and the PCF8584 itself, no EPROM call.
+# Programs page 2047 only.
+CMDS += at45tst
+
 # BASIC09 comes from the sibling nitros9-languages checkout, when present.
 ifneq ($(wildcard $(LANGUAGES)/basic09),)
 vpath %.asm $(LANGUAGES)/basic09
