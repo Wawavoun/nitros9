@@ -11,6 +11,10 @@
 #   bootrom   4 KB ROM image for $F000-$FFFF: one 4 KB bank of the CPU
 #             board EPROM (A12/A13 jumpers). Loads OS9Boot from the SD
 #             card and starts krn (level2/ec6809/modules/rom_ec6809.asm).
+#   io_eprom_nos9.bin  24 KB, the NitrOS-9 part of the I/O board EPROM,
+#             pages $10-$3F of an AT28C256 (chip bytes $2000-$7FFF), with
+#             its listing .lst/io_eprom_nos9.lst. Join it by hand after the
+#             8 KB FLEX part (IO_EPROM_V6.bin) to program the chip.
 #   bootfile  OS9Boot: krnp2 init ioman drivers clock shell, padded at its
 #             start so it ends at $E000, then a $1000 gap (the I/O page)
 #             and krn ($F00 bytes) for the kernel window $F000-$FEFF.
@@ -19,8 +23,9 @@
 #   $(SDIMAGE)   the same disk laid out for the SD card: sector N in the
 #             first half of block N. Write it to the whole card with dd.
 #
-# The I/O board EPROM part (io_eprom_nos9.bin) is the one of the Level 1
-# recipe: both levels use it the same way.
+# The I/O board EPROM part (io_eprom_nos9.bin) is built here from the same
+# source as in the Level 1 recipe (level1/ec6809/ioeprom/io_eprom_nos9.asm),
+# with the same command: both levels use the same image.
 # BOOTCS picks the boot card and /DD: 0 = CS0, 1 = CS1.
 #
 # Sources: level2/ec6809 first, then level1/ec6809 (rbec6809spi,
@@ -143,7 +148,10 @@ DEFS    = os9.d rbf.d scf.d ec6809.d ec6809_l2.d
 
 STARTUP = $(L2PD)/startup
 
-all: banner libs bootrom $(DSKIMAGE) $(SDIMAGE)
+IOROM     = io_eprom_nos9.bin
+IOROMAS   = lwasm --6809 --format=raw
+
+all: banner libs bootrom $(IOROM) $(DSKIMAGE) $(SDIMAGE)
 
 banner:
 	@$(ECHO) "************************************************************"
@@ -166,6 +174,11 @@ bootrom: $(L2PMD)/rom_ec6809.asm
 		echo "bootrom is $$SIZE bytes; it must be 4096" ; \
 		rm -f $@ ; exit 1 ; \
 	fi
+	@ls -l $@
+
+# I/O board EPROM, NitrOS-9 part: same source and command as Level 1.
+$(IOROM): $(L1PD)/ioeprom/io_eprom_nos9.asm
+	$(IOROMAS) -o$@ -l$(LISTDIR)/$(basename $@).lst $<
 	@ls -l $@
 
 # krn is the Level 2 kernel, not the Level 1 krn of level1/ec6809/modules.
@@ -302,12 +315,13 @@ $(LANGUAGES)/basic09/basic09_$(BASIC09_CPU) $(LANGUAGES)/basic09/runb_$(BASIC09_
 info:
 	@$(ECHO) "*** NitrOS-9/$(CPU) Level $(LEVEL) for the $(MACHINE) ($(PORT)) ***"
 	@$(ECHO) "Bootrom:   bootrom (4 KB, \$$F000-\$$FFFF)"
+	@$(ECHO) "I/O ROM:   $(IOROM) (24 KB, I/O board EPROM pages \$$10-\$$3F)"
 	@$(ECHO) "Bootfile:  bootfile"
 	@$(ECHO) "Disk:      $(DSKIMAGE)"
 	@$(ECHO) "SD card:   $(SDIMAGE) (boot card CS$(BOOTCS))"
 
 clean:
-	$(RM) bootrom bootrom.lst bootfile buildinfo helpmsg *.dsk *.sd *.list *.map
+	$(RM) bootrom bootrom.lst $(IOROM) bootfile buildinfo helpmsg *.dsk *.sd *.list *.map
 	-rm -rf $(OBJDIR) $(LIBDIR) $(MODDIR) $(DEFDIR) $(LISTDIR)
 
 .PHONY: all banner modules cmds info clean libs

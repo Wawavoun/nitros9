@@ -3,3 +3,5 @@ bootrom
 bootrom.lst
 *.sd
 .lst/
+io_eprom_nos9.bin
+io_eprom_nos9.lst
