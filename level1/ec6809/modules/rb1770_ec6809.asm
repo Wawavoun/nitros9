@@ -43,16 +43,7 @@
 * Comment
 * ------------------------------------------------------------------
 *   1      2026/12/05  Philippe Roehr
-* Created from rb1773 for the EC-6809 WD1770.
-* Fixes found on the board (fdtst):
-* - Type I commands: wait on the Busy bit with a timed loop. F$Sleep 1
-*   only gives up the time slice, so the 4 s timeout ended at once.
-* - Init sends no Force Interrupt (it sets MO, and with no drive
-*   selected the 1770 never sees the 9 index pulses that drop it).
-*   Term waits for the motor to stop before it deselects.
-* - Transfer loops: LEAU does not set Z. The wait counter now tests U
-*   with CMPU; before, a transfer gave up after a few turns (0.1 ms),
-*   long before the first DRQ (30 ms after Write Track).
+* Created from rb1773 for the EC-6809 WD1770. See rb1770_memo.txt.
 
                     nam       rb1770_ec6809
                     ttl       EC-6809 WD1770 floppy RBF driver
@@ -605,7 +596,7 @@ Rs90                ldx       lastdrv,u
 * TypeI - send Type I command B (the step rate is added here from
 * PD.STP) and wait, interrupts on, until the Busy bit (status bit 0)
 * drops, as ESS540 does. The wait is a timed loop (about 93 us a turn,
-* more with interrupts), not F$Sleep, so it cannot end early.
+* more with interrupts).
 * Exit: A = status register, C clear; or C set, B = E$NotRdy after
 * about 4 s (no disk: no index pulse), Force Interrupt sent.
 TOTYP1              equ       43000               4 s / 93 us
