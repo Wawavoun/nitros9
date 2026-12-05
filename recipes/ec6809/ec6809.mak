@@ -110,6 +110,12 @@ CMDS += dwio rbdw x0 x1 x2 x3 dw
 # Programs page 2047 only.
 CMDS += at45tst
 
+# WD1770 floppy, 3.5" 720 KB drives 0-1. Not in OS9Boot: load it by hand
+# after boot with  load rb1770_ec6809 d0 d1
+CMDS += rb1770_ec6809 d0 d1
+# WD1770 hardware test, drives the chip directly:  fdtst [0-2] [W|F|G|D|E]
+CMDS += fdtst
+
 # BASIC09 comes from the sibling nitros9-languages checkout, when present.
 ifneq ($(wildcard $(LANGUAGES)/basic09),)
 vpath %.asm $(LANGUAGES)/basic09
@@ -245,6 +251,11 @@ $(MODDIR)/t0_sc6850.dt: term_sc6850.asm | $(MODDIR)
 
 $(MODDIR)/t1: term_sc68681.asm | $(MODDIR)
 	$(AS) $< $(ASOUT)$@ $(AFLAGS)
+
+$(MODDIR)/d0: rb1770desc.asm | $(MODDIR)
+	$(AS) $< $(ASOUT)$@ $(AFLAGS) -DDNum=0
+$(MODDIR)/d1: rb1770desc.asm | $(MODDIR)
+	$(AS) $< $(ASOUT)$@ $(AFLAGS) -DDNum=1
 
 $(MODDIR)/dwio: dwio.asm | $(MODDIR)
 	$(AS) $< $(ASOUT)$@ $(AFLAGS)
