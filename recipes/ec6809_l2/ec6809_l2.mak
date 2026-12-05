@@ -111,8 +111,6 @@ CMDS += at45tst
 # WD1770 floppy, 3.5" 720 KB drives 0-1. Not in OS9Boot: load it by hand
 # after boot with  load rb1770_ec6809 d0 d1
 CMDS += rb1770_ec6809 d0 d1
-# WD1770 hardware test, drives the chip directly:  fdtst [0-2] [W|F|G|D|E]
-CMDS += fdtst
 
 # BASIC09 comes from the sibling nitros9-languages checkout, when present.
 # The same binaries run at Level 1 and Level 2. gfx/gfx2 are CoCo graphics
