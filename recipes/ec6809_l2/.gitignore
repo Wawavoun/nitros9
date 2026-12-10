@@ -1,0 +1,5 @@
+.defs/
+.lst/
+bootrom
+*.cf
+*.bin

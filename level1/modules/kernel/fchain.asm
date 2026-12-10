@@ -217,6 +217,13 @@ FChainNewDescriptor ldu       2,s       ; get new descriptor pointer
 FChainThem          stu       ,y++      ; do all of them
                     deca                ; decrement A
                     bne       FChainThem ; branch if zero is clear to FChainThem
+                  IFNE    ec6809  ; begin conditional assembly for ec6809
+* EC-6809 V6: slot 7 is the kernel block in every task (see F$AllPrc).
+* The loop above marked it free; put KrnBlk back, or F$MapBlk or F$Mem
+* could later give that slot to the process. Y is past slot 7.
+                    ldu       #KrnBlk   ; 2-byte entry: high=$00, low=KrnBlk
+                    stu       -2,y      ; slot 7
+                  ENDC
                     ldu       2,s       ; get new process descriptor pointer
                     stu       <D.Proc   ; make it the new process
                     ldu       4,s       ; load U from 4,s
