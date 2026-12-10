@@ -87,6 +87,17 @@ VIAPCR              equ       $0C                 peripheral control register (C
 VIAIFR              equ       $0D                 interrupt flag register
 VIAIER              equ       $0E                 interrupt enable register
 
+* 6522 VIA of the I/O board: I2C on PB6-PB7 (I/O EPROM). The boot ROMs also
+* start its CB1 clock, 307200 Hz, for the 6850: 19200 baud with JP6 = CB1.
+* With JP6 = E the 6850 runs at 115200 and does not use it.
+* CB1 = E/(2*(CB1Div+2)): timer 2 clocks the free running shift register.
+VIA2Base            equ       $EE90
+VIAT2CL             equ       8                   T2 latch low
+VIAT2CH             equ       9                   T2 counter high, a write starts T2
+VIASR               equ       $0A                 shift register, a write starts CB1
+VIASRFree           equ       %00010000           ACR: shift out, free running on T2
+CB1Div              equ       1
+
 ********************************************************************
 * I/O board EC6809-I2C_V6D: EPROM, NitrOS-9 part
 * (level1/ec6809/ioeprom/io_eprom_cf.asm), CF cards and DS3231 RTC.

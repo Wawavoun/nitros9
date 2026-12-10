@@ -20,6 +20,9 @@
 * CharOut drops the character when CTS is off (no terminal on the
 * 6850), so the boot no longer hangs without minicom.
 *
+*          2026/12/10  EC-6809
+* Starts the CB1 clock of the I/O board VIA: 6850 at 19200 with JP6 = CB1.
+*
 
     nam REL
     ttl Relocation routine
@@ -104,6 +107,16 @@ DATLP   DECA                PREPARE NEXT VALUE
 
  
 * DAT Initialization is complete at this point
+
+* Start the CB1 clock of the I/O board VIA, as FLEX does (JP6 = CB1)
+        ldx     #VIA2Base
+        lda     #VIASRFree
+        sta     VIAACR,x
+        ldd     #CB1Div
+        stb     VIAT2CL,x
+        sta     VIAT2CH,x
+        ldb     #$55
+        stb     VIASR,x
 
 * Initialize UART
         ldx #UARTBase   POINT TO CONTROL PORT ADDRESS
