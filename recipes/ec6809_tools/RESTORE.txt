@@ -1,0 +1,30 @@
+Restore the EC-6809 work from GitHub
+
+This works only when the branches named below are on the fork: ec6809 of
+nitros9, ec6809-c3-fixes and nitros9-c-libs-setbase-fix of nitros9-languages.
+
+Needs: git, make, gcc, python3, lwtools (lwasm, lwlink, lwar), toolshed (os9).
+All the folders must be side by side.
+
+1. Get the sources
+  git clone -b ec6809          https://github.com/Wawavoun/nitros9.git
+  git clone -b ec6809-c3-fixes https://github.com/Wawavoun/nitros9-languages.git
+  git clone https://github.com/nitros9project/nitros9-apps.git
+  git clone https://github.com/DrPitre/CoCoC.git
+  git clone https://github.com/markrvmurray/nfp09.git
+
+  Versions used (git -C <folder> checkout <version>, if a newer one fails):
+    nitros9-apps  e327587dde832f0d572bafa0258f7be7f7cb6cdf
+    CoCoC         c2102e1ca02a0ad881ad104f1617a0de1b2da2e4
+    nfp09         637ae13d6c03f3b3441b75067ca098a93336daf2
+
+2. Build the C compiler
+  (cd nitros9-languages/c3 && make NITROS9DIR=$(realpath ../../nitros9) runtime os9)
+
+3. Build the disk images (.cf files, to write to the CF cards)
+  (cd nitros9/recipes/ec6809_l2 && make)            system, Level 2
+  (cd nitros9/recipes/ec6809 && make)               system, Level 1
+  (cd nitros9/recipes/ec6809_tools && bash mktools.sh)   tools disk
+
+Do not delete the branch nitros9-c-libs-setbase-fix of the nitros9-languages
+fork: the C library is taken from it.

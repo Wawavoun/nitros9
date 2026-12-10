@@ -1,0 +1,8 @@
+* mkall - compile all the samples of /h1/src into /h1/cmds.
+* Use:  chx /h1/cmds ; chd /h1/src ; shell <mkall
+* The float programs need FPO9 in memory: load /h1/modules/fpo9
+c3 hello.c -f=hello
+c3 sieve.c -f=sieve
+c3 wc.c -f=wc
+c3 fptest.c -l=/h1/c3/lib/clibf.l -f=fptest
+c3 mandel.c -l=/h1/c3/lib/clibf.l -f=mandel
