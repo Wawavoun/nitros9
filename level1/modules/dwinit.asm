@@ -39,6 +39,10 @@
                     use       dwinit/dwinit_picothing.asm
                   ENDC
 
-                  IFEQ    BECKER+JMCPBCK+ARDUINO+BECKERTO+SY6551N+wildbits+MEGAMINIMPI+atari+picothing
+                  IFNE    ec6809
+                    use       dwinit/dwinit_ec6809.asm
+                  ENDC
+
+                  IFEQ    BECKER+JMCPBCK+ARDUINO+BECKERTO+SY6551N+wildbits+MEGAMINIMPI+atari+picothing+ec6809
                     use dwinit/dwinit_bb.asm
                     endc

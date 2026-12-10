@@ -428,7 +428,21 @@ do_reboot
 mode00
                     lda       ,s                  ; restore A
                     anda      #$0F                ; mask first 4 bits, a is now port #+1
+                  IFNE    ec6809
+* EC-6809: channel 0 is only valid with the status/multiread flag (bit 4).
+* Without it, IRQCont would set U = $0000 and IRQPutch would store the
+* byte into the kernel's direct page.
+                    bne       havechan@
+                    lda       ,s
+                    bita      #$10
+                    lbeq      dropreply@
+                    bra       IRQCont
+dropreply@          puls      d
+                    lbra      IRQExit
+havechan@
+                  ELSE
                     beq       IRQCont             ; if we're here with 0 in the port, its not really a port # (can we jump straight to status?)
+                  ENDC
                     deca                          ; we pass +1 to use 0 for no data
 ; here we set U to the static storage area of the device we are working with
                     ifgt      Level-1
@@ -450,7 +464,11 @@ IRQCont
 
                     *         multiread/status    flag is in bit 4 of A
                     bita      #$10
+                  IFNE    ec6809
+                    lbeq      IRQPutch            ; (long: the ec6809 code above made it far)
+                  ELSE
                     beq       IRQPutch            ; branch for read1 if multiread not set
+                  ENDC
 
                     *         all                 0s in port means status, anything else is multiread
 
@@ -503,6 +521,48 @@ IRQsetFRQ           pshs      x                   ; preserve
 * Entry: X = process descriptor to evaluate
 *        U = static storage of device we want to check against
 RootThrough
+                  IFNE    ec6809
+* EC-6809: the next process is read first, and the process is signalled
+* with F$Send. The original code below put S$HUP in P$Signal and called
+* F$AProc on a process that was still in its queue (often the sleep
+* queue): the process then sat in two queues, the queue links broke and
+* NitrOS-9 was corrupted when a telnet session closed from the PC side.
+                    ldd       P$Queue,x           next process, before any change
+                    pshs      d
+                    clrb
+                    leay      P$Path,x
+                    pshs      x
+loop                cmpb      #NumPaths
+                    beq       out
+                    incb
+                    lda       ,y+
+                    beq       loop
+                    pshs      y,b
+                    ifgt      Level-1
+                    ldx       <D.PthDBT
+                    else
+                    ldx       >D.PthDBT
+                    endc
+                    os9       F$Find64
+                    ldx       PD.DEV,y
+                    leax      V$STAT,x
+                    puls      y,b
+                    bcs       loop                continue even if error in F$Find64
+
+                    cmpu      ,x
+                    bne       loop
+
+                    ldx       ,s                  this process has a path to the device
+                    lda       P$ID,x
+                    ldb       #S$HUP
+                    os9       F$Send              F$Send takes it out of its queue properly
+
+out                 puls      x                   this process (not used any more)
+                    puls      x                   the next one, read before
+                    cmpx      #0
+                    bne       RootThrough
+                    rts
+                  ELSE
                     clrb
                     leay      P$Path,x
                     pshs      x
@@ -540,6 +600,7 @@ out                 puls      x
                     ldx       P$Queue,x
                     bne       RootThrough
                     rts
+                  ENDC
 
 statcont            clrb
                     tfr       d,u
