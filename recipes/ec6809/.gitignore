@@ -1,0 +1,6 @@
+.lst/
+.defs/
+*.cf
+*.bin
+bootrom
+inetd.conf

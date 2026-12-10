@@ -1,0 +1,105 @@
+EC-6809 DRIVEWIRE - MEMO
+========================
+2026-11-29, NitrOS-9 Level 1, branch ec6809
+
+Status: virtual disks /x0-/x3 work. The telnet console (virtual serial
+channels + inetd) was tried and removed from the build: see 6.
+
+
+1. WHAT IT IS
+-------------
+DriveWire serves disk images (and virtual serial channels) from a PC over
+a serial line. On the EC-6809 it uses 68681 port A ($EF60), the same port
+as sc68681/t1: deiniz t1 before using DriveWire.
+
+Modules (CMDS, loaded by hand, not in OS9Boot):
+  load dwio rbdw x0 x1 x2 x3 dw
+  dwio    DriveWire protocol + the 68681 routines
+  rbdw    RBF driver for the virtual disks
+  x0-x3   descriptors, drives 0-3 (dwdesc.asm, DNum 0-3)
+  dw      command to talk to the server (dw disk show, dw disk insert ...)
+
+
+2. THE 68681 ROUTINES
+---------------------
+level1/modules/dwinit/dwinit_ec6809.asm   init: 8N1, polled, IMR = 0
+level1/modules/dwread/dwread_ec6809.asm   read: RxRDY, $7FFF timeout/byte
+level1/modules/dwwrite/dwwrite_ec6809.asm write: TxRDY, $7FFF timeout/byte
+dwinit.asm, dwread.asm, dwwrite.asm pick them with IFNE ec6809.
+
+Speed 38400: baud rate set 1 (ACR $00), CSR $CC. DriveWire 4 offers 38400
+at the lowest. sc68681m edition 4 uses set 1 too, so t1 is 38400 as well.
+
+Hardware flow control both ways: MR1 RxRTS (the 68681 drops RTS when its
+FIFO is full), MR2 TxCTS (it sends only while the PC asserts RTS). The
+write timeout keeps the system alive if the PC never asserts RTS.
+
+Interrupts are masked during each DriveWire exchange (the standard
+behaviour). A first build with NOINTMASK let dwio's periodic poll (run
+from an interrupt) cut into other exchanges.
+
+
+3. PC SIDE
+----------
+Server: pyDriveWire v0.6, Linux binary (the git source is Python 2 only),
+in /home/philippe/Program/pyDriveWire-v0.6-linux/.
+  ~/bin/dw_ec6809.sh [img0 [img1 [img2 [img3]]]]
+  CP2102 adapter by its by-id name, 38400, -R (RTS/CTS).
+  Images go to drives 0-3; no file = DriveWire/x0test.dsk.
+Use .dsk images (plain sectors), never .sd (SD card block layout).
+DriveWire 4 (Java) was removed: it never asserted RTS on the CP2102.
+
+Adapters: CP2102 = 68681 port A (DriveWire, Kermit);
+          FTDI FT232R = 6850 console (minicom).
+The ttyUSB0/1 numbers swap between boots: use /dev/serial/by-id names.
+
+
+4. KNOWN BEHAVIOUR
+------------------
+With pyDriveWire (server version $FF) dwio installs an F$VIRQ poll every
+40 ticks, used by the virtual serial channels, run with IRQs masked. If
+the server is stopped, each poll waits about 1 s of timeouts and the
+board crawls. Keep the server running, or reboot after stopping it.
+Never unlink dwio (the poll entry points into it).
+
+
+5. FIXES IN dwio.asm (IFNE ec6809, other platforms unchanged)
+-------------------------------------------------------------
+- RootThrough (server reports a channel closed): the original put S$HUP
+  in P$Signal and called F$AProc on a process still in its queue (the
+  telnet session's shell, asleep). The process sat in two queues, the
+  queue links broke and NitrOS-9 was corrupted. Now the next P$Queue is
+  read first and the process is signalled with F$Send. Tested: the system
+  stays sound after a session closed from the PC.
+- A poll reply with channel 0 and no status flag used U = $0000 and
+  stored a byte into the kernel's direct page. Such replies are now
+  dropped (pyDriveWire does not send them).
+These fixes are probably needed upstream too.
+
+
+6. TELNET CONSOLE - TRIED, REMOVED FROM THE BUILD (to continue later)
+--------------------------------------------------------------------
+Modules used: scdwv, descriptors n (/N, Addr 255 = any free channel) and
+n1-n4 (scdwvdesc.asm, Addr 1-4), inetd, telnet. SYS/inetd.conf (from
+level1/sys, still on the disk): port 6801 telnet -> login.
+  load scdwv n n1 n2 n3 n4 inetd ; chd /dd ; inetd >>>/dd/inetd.log &
+PC: ~/bin/tn_ec6809.sh (nc in raw mode, Ctrl-] to quit).
+
+Learned:
+- inetd must run with its output redirected (>>>file or >/nil >>/nil):
+  its debug prints sleep on Term while the shell reads it.
+  In the OS-9 shell >> is stderr, not append; >>> = stdout + stderr.
+- pyDriveWire ignores the telnet options of "tcp listen": plain TCP. A
+  telnet client's CR LF left an LF in front of every line (#215); hence
+  tn_ec6809.sh (Enter = CR alone, echo from the board).
+- A -d trace showed pyDriveWire's channel numbers are right (control on
+  channel 1, session on channel 2, tcp join, OK attaching).
+- RBF keeps the last partial sector of an open file in memory: kill inetd
+  before reading its log, else the end is missing.
+
+Open problem: the FIRST session works; a SECOND connection is accepted by
+the server ("accept callback called") but the notice "2 6801 127.0.0.1"
+never reaches inetd's control channel (inetd wakes, reads, but never gets
+a complete line). Next step: a pyDriveWire -d trace of channel 1 around
+the second accept, to see whether the server hands the notice to the
+board's poll, and where the board stores it.

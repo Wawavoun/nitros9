@@ -1,0 +1,231 @@
+EC-6809 CONSOLE DRIVER ec6809_con - MEMO
+========================================
+2026-11-28, NitrOS-9 Level 1 and Level 2, branch ec6809
+
+Status: edition 1 tested OK on the board on 2026-11-28 (echo on screen,
+page pause, Ctrl-C, ESC = end of file). Edition 2 (faster, see 6) tested OK
+on 2026-11-28 too (commit 61a8618e). Since then it is the BOOT CONSOLE
+(/Term, see 9), tested at boot on 2026-11-28 (Level 1).
+
+
+1. WHAT IT IS
+-------------
+An SCF driver that makes the EC-6809 screen and PS/2 keyboard one
+terminal:
+  - output: 6845 CRTC, 80 x 24 characters, H19 terminal codes
+  - input:  PS/2 keyboard through an Arduino and the CPU board VIA
+
+It is made of two drivers that were first tested on their own, then
+removed from the tree (they stay in the git history):
+  ec6809_6845 + V1   screen only     (tested, commit f8973a3e)
+  ec6809_kbd  + K1   keyboard only   (tested, commit 5571c552)
+The code of both was copied into ec6809_con, with two changes (see 6).
+
+Boot console: the descriptor is assembled as Term and both modules are in
+OS9Boot (see 9). The 6850 is T0, with a rescue shell on it.
+
+
+2. FILES
+--------
+level1/ec6809/modules/ec6809_con.asm       driver
+level1/ec6809/modules/term_ec6809_con.asm  descriptor Con
+level1/ec6809/defs/ec6809.d                CRTCBase, VRAMBase, VIAPCR
+recipes/ec6809/ec6809.mak                  CMDS += ec6809_con con
+recipes/ec6809_l2/ec6809_l2.mak            same for Level 2
+
+Built modules (in each recipe's .mods folder; in OS9Boot as
+ec6809_con.dr and term_con.dt since the boot console step):
+  ec6809_con   1531 bytes  (edition 3; Level 1 and Level 2 binaries
+                            differ: they use process descriptor fields)
+               static storage 185 bytes: one 256-byte page
+  con            83 bytes  (same file for both levels)
+
+
+3. HARDWARE
+-----------
+Screen
+  6845 CRTC        $EC00 register select, $EC01 data
+  video RAM        $E000-$E7FF (2 KB), wraps at $7FF
+Keyboard
+  6522 VIA         $EF80 (CPU board), shared with the system tick (T1)
+  port A           ASCII code from the Arduino, all inputs
+  CA1              1 ms negative strobe from the Arduino; CA1 set on the
+                   rising edge (end of strobe), as under FLEX (PCR bit 0)
+  read of $EF81    gives the code and clears the CA1 flag
+  ACR bit 0        1 (edition 3): port A is latched at the CA1 edge, so
+                   the read gives the byte of the strobe even if the
+                   Arduino has already put the next one on the pins.
+                   The VIA holds one byte: the Arduino must still wait
+                   (about 3 ms) after each byte before the next strobe.
+                   Tested 2026-11-29 with the adapter firmware v0.04
+                   (option 8 = 3 ms): arrows arrive as 1B 41 ... 1B 44.
+
+All these addresses are in the I/O area $E000-$EFFF: the kernel keeps it
+out of the RAM pool, and Level 2 on the V6 board does not translate it.
+
+
+4. USE BY HAND (before it was the boot console; for a test build only)
+------------------------------------------------------
+  attr ec6809_con r w e pr pe        (after a Kermit transfer)
+  attr con r w e pr pe
+  load ./ec6809_con ./con
+  iniz con                           the screen clears
+  shell <>>>/con&                    second shell on screen + keyboard
+
+The serial shell in minicom keeps working beside it.
+
+Leave the screen shell with ESC on an empty line (end of file). "ex" is
+not exit in the OS-9 shell: it chains a program, alone it gives #215.
+
+Tests to do:
+  - commands typed on the PS/2 keyboard: echo and output on the screen
+  - list of a long file: pause every 24 lines, any key goes on
+  - Ctrl-C during a list: stops with error #003
+  - Ctrl-W during a list: output pauses, another key resumes
+  - list v1test: the H19 codes (file at the root of the SD images)
+
+
+5. DESCRIPTOR Con
+-----------------
+  mode        UPDAT. (read and write)
+  port        $EC00 (the 6845); the VIA address is VIA0Base in ec6809.d
+  IT.D2P      Con itself: the echo goes to the screen
+  IT.PAU      1, page pause after IT.PAG = 24 lines (tmode pau=0: off)
+  IT.COL/ROW  80 / 24
+  keys        BS $08, line delete Ctrl-X, EOF ESC $1B, reprint Ctrl-D,
+              repeat Ctrl-A, pause Ctrl-W, interrupt Ctrl-C, quit Ctrl-Q
+
+After the SCF table come 16 bytes: the 6845 registers R0-R15 (Techwood LCD
+values from ESS540). The driver finds them at M$DTyp + table size. To
+change the screen timing, only the descriptor is rebuilt.
+
+  R0 $69  R1 $50  R2 $57  R3 $08  R4 $1B  R5 $03  R6 $18  R7 $19
+  R8 $00  R9 $0A  R10 $60 R11 $09 R12-R15 $00
+
+Assembled with -DTERMNAME=1, the module is called Term (for the later
+boot console step).
+
+
+6. HOW IT WORKS
+---------------
+Init
+  - keyboard: port A input, PCR bit 0 = 1, ACR bit 0 = 1 (port A latched),
+    CA1 interrupt off, one read
+    of $EF81 to drop a waiting key, F$IRQ entry (status $EF8D, flip 0,
+    mask $02, priority 100), then CA1 interrupt on ($82 to IER)
+  - screen: 6845 loaded from the descriptor table, variables reset,
+    whole video RAM cleared, cursor home
+
+Read (keyboard)
+  - one character from a 128-byte buffer, sleeping while it is empty
+    (edition 1: 256 bytes, which made the static storage two pages)
+  - same code as sc68681 edition 7 (ABX for the buffer, the S$Wake left
+    in P$Signal is cleared on wake-up)
+
+Interrupt (keyboard)
+  - reads the key at $EF81 (clears CA1)
+  - Ctrl-C: S$Intrpt to the last process, key not buffered
+  - Ctrl-Q: S$Abort to the last process, key not buffered
+  - Ctrl-W: pause requested AND key buffered. SCF ends a pause only when
+    it reads the pause key, then any key resumes. (Change 1 from
+    ec6809_kbd, which drops it.)
+  - other keys: into the buffer (dropped if full), SS.SSig signal if
+    asked, reader woken
+
+Write (screen)
+  - H19 interpreter ported from ESS540, state routine per character
+  - scrolling moves the 6845 start address (R12/R13) by one line and
+    clears only the new line; no copy of the screen
+  - after a cursor move only the cursor (R14/R15) is written, unrolled;
+    R12/R13 too only when the origin moves (scroll up, ESC I on line 0)
+  - edition 2: the CPU address is $E000 + (video address AND $07FF),
+    stored with ,X; for a printed character it is computed inline. About
+    100 cycles per character in the driver instead of about 220.
+
+GetStat: SS.Ready (keys waiting), SS.ScSiz (80 x 24), SS.EOF.
+SetStat: SS.SSig, SS.Relea. Others: E$UnkSvc (SCF ignores it).
+Term: CA1 interrupt off ($02 to IER), F$IRQ entry removed. The screen
+keeps its last contents.
+
+Change 2 from the separate drivers: the descriptor port is the 6845, so
+the keyboard part uses VIA0Base instead of V.PORT.
+
+VIA sharing with the clock: the driver only touches CA1 (PCR bit 0, IER
+and IFR bit 1, never $7F). The clock tests and clears only T1. When a key
+and a tick come together, the clock clears T1, the IRQ line stays low for
+CA1, and the next interrupt reaches the keyboard. No key is lost.
+
+
+7. SCREEN CODES (H19)
+---------------------
+  BS        cursor left             LF   line feed (scrolls)
+  CR        carriage return         HT   next column multiple of 8
+  BEL and other control codes: ignored
+  ESC A/B/C/D   cursor up / down / right / left
+  ESC H         home
+  ESC Y l c     cursor to line l-$20, column c-$20
+  ESC I         reverse line feed (scrolls down on line 0)
+  ESC E         clear screen and home
+  ESC J         erase to end of screen
+  ESC b         erase from start of screen
+  ESC K         erase to end of line
+  ESC o         erase from start of line
+  ESC l         erase whole line
+  ESC L / ESC M insert / delete line
+  ESC @ / ESC O insert character mode on / off
+  ESC N         delete character
+  ESC p / ESC q reverse video on / off (bit 7 of the character)
+  ESC F / ESC G graphics characters on / off ($5E and up + $20)
+  ESC v / ESC w wrap at end of line on / off
+  ESC j / ESC k save / restore cursor position
+  ESC x 3 / ESC y 3  show control characters / interpret them again
+  ESC x 4 / ESC y 4  block / underline cursor
+  ESC x 5 / ESC y 5  cursor off / on
+  ESC z         reset the screen
+  ESC r c       (FLEX: VIA serial speed) c is skipped
+
+Differences from ESS540:
+  - ESC k restores line and column in the current screen (ESS540 also
+    put back the old screen origin)
+  - an erase from a position to the same position erases one character
+    (ESS540 erased the whole video RAM, e.g. ESC o in column 0)
+  - an ESC Y line out of range keeps the current line and still takes
+    the column
+  - ESC r and ESC z do not touch the VIA (the system tick runs on it)
+
+
+8. ARDUINO CODES NEEDED
+-----------------------
+  Enter $0D, Backspace $08, ESC $1B (to change: needed for end of file),
+  Ctrl + letter = letter code - $40 (Ctrl-C $03, Ctrl-Q $11, Ctrl-W $17,
+  Ctrl-X $18, Ctrl-D $04, Ctrl-A $01)
+
+
+9. BOOT CONSOLE (done and tested at boot 2026-11-28, Level 1)
+--------------------------------------------------------------
+a) Clock: under Level 1 the clock module starts at the first F$STime,
+   made by sysgo AFTER the console is opened. Its init wrote $7F to the
+   VIA IER and IFR, which turned off CA1: the keyboard would have been
+   dead after boot. Now the Level 1 and Level 2 clocks write $40 (T1
+   only).
+b) Names: the recipes build term_con.dt from term_ec6809_con.asm with
+   -DTERMNAME=1 (module Term) and t0_sc6850.dt from term_sc6850.asm with
+   -DTNum=0 (module T0). Both, with ec6809_con and sc6850, are in OS9Boot.
+   The con/ec6809_con files are no longer in CMDS.
+c) Rescue: level1/ec6809/startup and level2/ec6809/startup end with
+   shell <>>>/t0&   so minicom can always take control if the keyboard
+   is missing. About 1.4 KB of RAM in Level 1. To remove once the console
+   is trusted.
+d) Boot ROM and kernel crash messages stay on the serial line.
+
+
+10. KNOWN SCF BUG (not fixed)
+-----------------------------
+level1/modules/scf.asm, ReleaseDevices: CLRA before STA V.BUSY clears the
+process number after the first device, so an echo device (IT.D2P) that
+differs from the path's own device is never freed. The next process using
+it waits forever. Seen with K1 when IT.D2P was Term. Avoided here because
+Con echoes to itself. Fix if ever needed: CLR V.BUSY,X (keeps A).
+
+Also: SCF sends what is written to a path to the path's OWN device; only
+the echo goes to IT.D2P.

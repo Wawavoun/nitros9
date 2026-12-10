@@ -1,0 +1,240 @@
+EC-6809 WD1770 FLOPPY DRIVER rb1770_ec6809 - MEMO
+=================================================
+2026-12-05, NitrOS-9 Level 1 and Level 2, branch ec6809
+
+Status: edition 1. Tested on Level 1 on the board: format (2880 sectors
+good), dir, copy, list, free, on a real 3.5" drive (D1) and on a Gotek
+(D0). Level 2 builds, not tested.
+On GitHub: driver, descriptors and recipes in 01cc6d71 (with the fdtst
+test tool, removed again in 994f3d81).
+
+
+1. WHAT IT IS
+-------------
+An RBF driver for the WD1770 floppy controller of the EC-6809, for 3.5"
+720 KB disks in OS-9 format: 80 cylinders, 2 sides, MFM, 18 sectors of
+256 bytes per track side, sectors numbered from 1.
+
+It is not in OS9Boot. Load it by hand after boot:
+  load rb1770all           (rb1770_ec6809, d0 and d1 merged in one file by
+                            the recipes; on Level 2 it keeps them in one
+                            8 KB block. load rb1770_ec6809 d0 d1 also works
+                            on Level 1)
+  iniz d1                  (optional: keeps the device attached, so a
+                            closed path does not run Term)
+  deiniz d1                releases the device; Term waits for the motor
+                            to stop, then deselects the drive
+
+Files:
+  level1/ec6809/modules/rb1770_ec6809.asm  driver
+  level1/ec6809/modules/rb1770desc.asm     descriptor D0/D1 (-DDNum=0/1)
+  recipes/ec6809/ec6809.mak, recipes/ec6809_l2/ec6809_l2.mak:
+                                           CMDS += rb1770_ec6809 d0 d1
+
+Module sizes: rb1770_ec6809 1182 bytes (Level 1), 1243 (Level 2);
+D0 and D1 54 bytes each. Level 1 and Level 2 need their own driver
+binary (SS.WTrk differs, see 5). D0 and D1 are the same for both.
+
+Derived from level1/modules/rb1773.asm for the RBF side: drive tables,
+LSN0 copy, LSN to track/side/sector, retries, SS.WTrk, SS.Reset.
+Removed: the CoCo $FF40 control register, HALT and NMI transfers, motor
+control and its VIRQ timer, the Disto SCII, 512-byte PC sectors, double
+stepping.
+
+
+2. HARDWARE
+-----------
+From the ESS540 EPROM (Eprom/ESS540_V7.asm) and the board wiring:
+
+  $EC04  WD1770 command (write) / status (read)
+  $EC05  WD1770 track register
+  $EC06  WD1770 sector register
+  $EC07  WD1770 data register
+  $EC08  74LS244 status port (read): D7 = DRQ (1770 pin 27),
+         D6 = INTRQ (pin 28), D5-D0 = 0 (inputs grounded)
+  $EC0C  drive latch, 74LS377 (write only):
+         $01 / $02 / $04 = drive 0 / 1 / 2, $10 = side 1,
+         $40 = single density (DDEN high), $00 = no drive
+
+- The descriptor gives $EC04; the driver reaches the other ports as
+  offsets from V.PORT.
+- The latch cannot be read. Never use CLR, TST, INC, COM or any
+  read-modify-write instruction on $EC0C: only stores. The driver keeps
+  its last value in RAM (latch).
+- MO (pin 20) drives the motors. There is no motor bit in the latch, no
+  READY signal, no HALT and no NMI.
+- E clock 1.8432 MHz, 1770 clock 8 MHz.
+- Drives: D1 is a real 3.5" drive, D0 a Gotek (FlashFloppy). The latch
+  has room for a drive 2 ($04); the driver handles 2 drives
+  (N.Drives = 2).
+
+
+3. DESCRIPTORS D0 AND D1
+------------------------
+rb1770desc.asm, built twice by the recipes with -DDNum=0 and -DDNum=1.
+
+  port      $EC04
+  type      TYP.CCF+TYP.3      OS-9/CoCo format, 3.5"
+  density   DNS.MFM
+  step      STP.6ms            the 1770 minimum (r1 r0 = 00)
+  cylinders 80, sides 2
+  sectors   18, track 0 also 18
+  interleave 3, SAS 8
+  verify    1 (off)            build with -DVerify=0 to re-read each
+                               written sector (one more disk turn each)
+
+Any of these can be overridden with -D on the recipe line (Cyls, Sides,
+SectTrk, SectTrk0, Interlv, SAS, Density, Verify).
+
+
+4. HOW IT WORKS
+---------------
+Drive tables. Each drive has an RBF drive table. Init marks them all
+"no LSN0 read" (DD.TOT = $FF, DD.SPT = 0) and "head position unknown"
+(V.TRAK = $FF). When LSN0 is read, its DD.SIZ bytes are copied into the
+table; from then on the geometry comes from LSN0, otherwise from the
+descriptor (needed while formatting). A double-sided disk in a
+single-sided descriptor gives E$BTyp.
+
+LSN to track/side/sector. Track = LSN / sectors per track side; on a
+2-sided disk the odd tracks are side 1 (LSN order C0H0, C0H1, C1H0 ...).
+Sector ID = remainder + 1 (TYP.SBO clear).
+
+Selecting a drive (SelDrv). The latch gets the drive code, $10 for side
+1, and $40 when the path or format call asks for single density.
+
+Restore and seek (TypeI). The command goes to $EC04 with the step rate
+from PD.STP (OS-9 code 0-3 = 30/20/12/6 ms; the 1770 field is that
+code XOR 3). The driver then polls the Busy bit of the status register
+with interrupts on, about every 93 us, for at most about 4 s. If the
+motor was off, the 1770 itself turns MO on and waits 6 index pulses
+(h = 0) before it steps. A seek is done when the drive changed, the
+track changed or the motor is off (status bit 7). Reads and writes use
+Seek with verify ($14), so a missing or unreadable disk shows before the
+transfer; formatting uses Seek without verify ($10).
+
+Transfers (RdSec, WrSec, WrTrk). IRQ and FIRQ are masked from the
+command to INTRQ. The loop reads $EC08: D7 set = move one byte through
+$EC07, D6 set = the command ended, then the status register gives the
+result. A byte takes about 12 us; the 1770 needs one every 32 us in MFM
+(23.5 us worst case). A wait counter runs only while neither DRQ nor
+INTRQ is set and gives up after about 5 s. A sector longer than 256
+bytes is read to its end and gives E$BTyp.
+
+Commands: Restore $00, Seek $10, Seek with verify $14, Read Sector $80,
+Write Sector $A2 (no precompensation), Write Track $F6 (30 ms settle, no
+precompensation), Force Interrupt $D0. All with h = 0.
+
+Errors (status masks: read $1C, write $5C, write track $44; bit 7 is
+Motor On on the 1770 and is never an error):
+  write protect        E$WP     242
+  record not found     E$Seek   247  (also: seek verify failed, or no
+                                      track 0 after a Restore)
+  CRC error            E$CRC    243
+  lost data            E$Read   244 / E$Write 245
+  verify compare       E$Write  245
+  timeout, no disk     E$NotRdy 246  (Force Interrupt sent first)
+  sector size not 256  E$BTyp   249
+  LSN out of range     E$Sect   241
+  drive number >= 2    E$Unit   240  (also: no controller at Init)
+Read, write, CRC and seek errors are tried 4 times in all; the last two
+tries start with a Restore.
+
+Motor. The 1770 turns MO off by itself after 9 index pulses with no
+command, and it gets index pulses only from a selected drive. So:
+- the driver leaves the last drive selected between operations;
+- Init sends no Force Interrupt and does not touch the latch (a Force
+  Interrupt sets MO, and with no drive selected the motor never stops);
+- Term waits (at most about 3 s) for status bit 7 to drop, then
+  deselects.
+
+GetStat: E$UnkSvc for everything (RBF handles the usual codes).
+SetStat: SS.WTrk and SS.Reset (5); others E$UnkSvc.
+
+
+5. FORMATTING (SS.WTrk, SS.Reset)
+---------------------------------
+format calls SS.Reset (Restore), then SS.WTrk for each track side:
+X = track image, U = track, Y bit 0 = side, bit 1 = double density.
+The driver seeks without verify, then Write Track sends the image until
+the next index pulse. Then the drive table is marked "no LSN0" again.
+
+Level 1 writes straight from the caller's buffer. Level 2 asks for a
+$1A00-byte system buffer (F$SRqMem), copies the image into it with
+F$Move from the caller's task, writes, and frees it.
+
+Typical run: format /d1, answer y, give a disk name; format then reads
+every sector back and prints the track numbers. A good 720 KB disk ends
+with $B40 (2880) sectors.
+
+
+6. INTERRUPT MASKING AND OTHER DEVICES
+--------------------------------------
+Interrupts are masked during each transfer: up to one disk turn (200 ms)
+to find the sector, plus the 256 bytes; about two turns for a Write
+Track. Restore and seek run with interrupts on.
+
+Effects:
+- clock ticks are lost; the time is read again from the DS3231 every
+  minute, so the clock stays right;
+- characters can be lost on T0 (6850) and on the PS/2 keyboard; T1
+  (68681) has hardware RTS and does not lose characters;
+- once, after the CPU spent several seconds with interrupts masked in a
+  test program, the shell on T0 (sc6850) stopped answering (the system
+  and the video console went on). Not seen with normal disk use. To
+  watch.
+
+
+7. GOTEK (FLASHFLOPPY) ON D0
+----------------------------
+FlashFloppy reads raw .img files with a geometry from IMG.CFG. NitrOS-9
+images need their own section, selected by a tag in the file name:
+
+  ## NitrOS-9 EC-6809: 3.5" 720K, 80 cyl, 2 sides, MFM on every track,
+  ## 18 sectors of 256 bytes numbered 1-18, LSN order C0H0, C0H1, C1H0
+  [nitros9]
+  cyls = 80
+  heads = 2
+  secs = 18
+  bps = 256
+  id = 1
+  mode = mfm
+  interleave = 3
+
+Image file: 737,280 bytes, named <name>.nitros9.img. Interleave 3 is the
+one of the descriptors; with 1 the driver waits about one turn for
+every sector.
+
+FLEX images are 716 KB (733,184 bytes) because FLEX track 0 is single
+density with 10 sectors per side; their IMG.CFG section is separate.
+
+To make a formatted empty image on the PC (ToolShed):
+  os9 format -ds -t80 -9 -e -nWORK work.nitros9.img
+  os9 copy file work.nitros9.img,file      to put files on it
+
+Tested: dir, free, copy, list on D0 with such an image. Not tested:
+format /d0 (Write Track on the Gotek).
+
+
+8. PITFALLS MET WHILE WRITING IT
+--------------------------------
+- F$Sleep with X = 1 only gives up the rest of the time slice: with
+  nothing else to run it returns at once. A "sleep one tick" needs
+  X = 2. The Type I wait is now a timed loop on the Busy bit.
+- A Force Interrupt sets MO. With no drive selected, the 1770 never
+  sees the 9 index pulses that drop it: the motor runs for ever.
+- LEAU and LEAS do not change the Z flag (only LEAX and LEAY do).
+  "leau -1,u / bne" tests a stale Z; the transfer wait counter ended
+  after a few turns, long before the first DRQ. The loops now use
+  "leau -1,u / cmpu #0 / bne".
+- Write Track: the first DRQ comes about 30 ms after the command (E
+  bit), then the 1770 waits for the index pulse.
+- The 1770 does not compare the side number in the sector IDs.
+
+
+9. OPEN POINTS
+--------------
+- Level 2: not tested (format with F$Move first).
+- deiniz: check that the motor stops about 2 s after the last access.
+- format /d0 on the Gotek.
+- T0 freeze after long interrupt masking (6).
