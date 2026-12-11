@@ -403,12 +403,7 @@ ModEntry            lbra      Init
                     nop
                     bra       Write
                     nop
-                    ifne      H6309
-                    bra       GStt
-                    nop
-                    else
                     lbra      GStt
-                    endc
                     lbra      SStt
                     lbra      Term
 

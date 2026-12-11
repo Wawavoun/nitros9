@@ -142,7 +142,11 @@ FNprocUsrsSysCall   ldu       <D.UsrSvc ; get current User's system call service
                     ldy       P$SP,x    ; get stack pointer
                     lbsr      KrnWeGngBack ; re-map the DAT image, if necessary
                     ldb       <D.Quick  ; get quick return flag
+                  IFNE    ec6809*H6309 ; KrnHole puts KrnJoin2 too far in the 6309 krn
+                    lbra      KrnJoin2  ; go switch the DAT over to new process & run
+                  ELSE
                     bra       KrnJoin2  ; go switch GIME over to new process & run
+                  ENDC
 
 * Process a signal (process had no signal trap)
 FNprocJoin2         equ       *         ; define assembler symbol

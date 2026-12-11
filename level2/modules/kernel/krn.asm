@@ -129,8 +129,15 @@ SubStrt             equ       *         ; define assembler symbol SubStrt
 * D.Flip0 - switch to system task 0.
 R.Flip0             equ       *         ; define assembler symbol R.Flip0
                   IFNE    H6309   ; begin conditional assembly for H6309
+*[[[ EC-6809 V6 PORT
+* AIM #$FE gives task 0 for tasks 0 and 1 only: write task 0 + ROMOFF.
+                  IFNE    ec6809  ; begin conditional assembly for ec6809
+                    lde       #ROMOFF   task 0 = system, kernel window kept
+                  ELSE
+*]]] EC-6809 V6 PORT
                     aim       #$FE,<D.TINIT ; map type 0
                     lde       <D.TINIT  ; another 2 bytes saved if GrfDrv does: tfr cc,e
+                  ENDC              ; match IFNE ec6809
                     ste       >DAT.Task ; and we can use A here, instead of E
                   ELSE
                   IFNE    picothing ; begin conditional assembly for picothing
@@ -253,6 +260,15 @@ cr2@                bra       cr2@      loop forever
 
 * The Kernel entry point.
 entry               equ       *         ; define assembler symbol entry
+*[[[ EC-6809 V6 PORT
+* The boot ROM is the same for the 6809 and the 6309, so the kernel itself
+* selects the 6309 native mode (and FIRQ stacking all the registers).
+                  IFNE    ec6809  ; begin conditional assembly for ec6809
+                  IFNE    H6309   ; begin conditional assembly for H6309
+                    ldmd      #3        ; native mode
+                  ENDC
+                  ENDC              ; match IFNE ec6809
+*]]] EC-6809 V6 PORT
                   IFNE    BtPreld ; begin conditional assembly for BtPreld
 * The loader preloaded the bootfile and passed its start in X and its
 * size in Y; keep them above the system block that is about to be cleared.
@@ -324,8 +340,16 @@ done@               ldx       #$0000    ; start clearing at this address
                   ELSE
 * REL has cleared page 0 already, so start at address $100.
                   IFNE    H6309   ; begin conditional assembly for H6309
+*[[[ EC-6809 V6 PORT
+* No REL here: clear page 0 too.
+                  IFNE    ec6809  ; begin conditional assembly for ec6809
+KrnClear            ldq       #$00002000 ; start address to clear & # bytes to clear
+                    leay      <KrnClear+1,pc ; point to a 0 (first byte of the operand)
+                  ELSE
+*]]] EC-6809 V6 PORT
                     ldq       #$01001f00 ; start address to clear & # bytes to clear
                     leay      <entry+2,pc ; point to a 0
+                  ENDC              ; match IFNE ec6809
                     tfm       y,d+      ; transfer memory block using y,d+
                     std       <D.CCStk  ; set pointer to top of global memory to $2000
                     lda       #$01      ; set task user table to $0100
@@ -1406,7 +1430,14 @@ KrnJoin2            equ       *         ; define assembler symbol KrnJoin2
                     tstb                ; is the stack at SWISTACK?
                     bne       MyRTI     ; no, we're doing a system-state rti
                   IFNE    H6309   ; begin conditional assembly for H6309
+*[[[ EC-6809 V6 PORT
+* Here KrnWeGngBack does not go through the MMU loop: E is not 0.
+                  IFNE    ec6809  ; begin conditional assembly for ec6809
+                    ldw       #R$Size   ; get the number of bytes to move
+                  ELSE
+*]]] EC-6809 V6 PORT
                     ldf       #R$Size   ; e=0 from call to KrnWeGngBack before
+                  ENDC              ; match IFNE ec6809
                     ldu       #Where+SWIStack ; point to the stack
                     tfm       u+,y+     ; move the stack from the top of memory to user memory
                   ELSE
@@ -1724,7 +1755,8 @@ NMIVCT              ldx       #D.NMI    ; get the DP offset of the vector
 * reaches its targets across the padding. If krn grows too big, the
 * fill length goes negative and the assembly fails. See also KrnHole.
                   IFNE    ec6809  ; begin conditional assembly for ec6809
-KrnPad              fill      $12,KrnVec-Where-14-1-3-*
+* The register stack text below is R$Size+2 bytes long.
+KrnPad              fill      $12,KrnVec-Where-(R$Size+2)-1-3-*
                   ENDC
 *]]] EC-6809 V6 PORT
 

@@ -638,9 +638,14 @@ FrcInt              ldx       V.PORT,u
 
 * Dly - about 75 us: more than the 1770 needs after a command write
 * (INTRQ reset 8 us, status valid 32 us MFM / 64 us FM) or a Force
-* Interrupt (16 us MFM / 32 us FM).
+* Interrupt (16 us MFM / 32 us FM). The 6309 in native mode runs DECA in
+* one cycle: 4 cycles a turn, 5 for the 6809.
 Dly                 pshs      a
+                  IFNE    H6309
+                    lda       #30
+                  ELSE
                     lda       #24
+                  ENDC
 Dl10                deca
                     bne       Dl10
                     puls      a,pc

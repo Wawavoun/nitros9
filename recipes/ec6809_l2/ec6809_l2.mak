@@ -1,4 +1,4 @@
-# EC-6809 V6 build recipe (NitrOS-9 Level 2, 6809).
+# EC-6809 V6 build recipe (NitrOS-9 Level 2, 6809; 6309: recipes/ec6809_l2_6309).
 #
 # The same system as recipes/ec6809 (Level 1) with the Level 2 memory
 # management: V6 CPU board, I/O board EC6809-I2C_V6D, CF cards, floppy,
@@ -52,12 +52,10 @@ AFLAGS += -I. -I$(L2PD) -I$(L2PD)/defs -I$(L2PMD) -I$(L2MD) -I$(L2MD)/kernel
 AFLAGS += -I$(L1PMD) -I$(L1MD) -I$(L1MD)/kernel -I$(L1PD)/defs
 AFLAGS += $(AFLAGS_EXTRA)
 
-ifeq ($(CPU),6309)
-  $(error the EC-6809 V6 Level 2 build is for the 6809 only)
-endif
-NOS9_LIB = libnos96809l2.a
+# CPU=6309: see recipes/ec6809_l2_6309, which also sets H6309=1.
+NOS9_LIB = libnos9$(CPU)l2.a
 LIB_NAMES = $(NOS9_LIB) libnet.a libalib.a
-LFLAGS += -L$(LIBDIR) -lnos96809l2 -lnet -lalib
+LFLAGS += -L$(LIBDIR) -lnos9$(CPU)l2 -lnet -lalib
 LFLAGS += $(LFLAGS_EXTRA)
 
 DISTRONAME = NOS9_$(CPU)_L$(LEVEL)
@@ -118,7 +116,7 @@ CMDS += dwall dw
 ifneq ($(wildcard $(LANGUAGES)/basic09),)
 vpath %.asm $(LANGUAGES)/basic09
 AFLAGS += -I$(LANGUAGES)/basic09
-BASIC09_CPU = 6809
+BASIC09_CPU = $(CPU)
 CMDS += basic09 runb inkey syscall
 endif
 
