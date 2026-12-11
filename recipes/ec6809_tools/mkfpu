@@ -1,0 +1,8 @@
+* mkfpu - clibfpu.l, the float library for the Am9512 FPU at $EED0.
+* Needs clibf.l in /h1/c3/lib (made by mklibs).
+* Use:  chx /h1/cmds ; load /dd/cmds/utilpak1 ; chd /h1/c3/src ; shell <mkfpu
+rma fpuwrap.a -o=fpuwrap.r
+rma fpuinit.a -o=fpuinit.r
+merge fpuwrap.r fpuinit.r >-/h1/c3/lib/fpu.l
+merge /h1/c3/lib/fpu.l /h1/c3/lib/clibf.l >-/h1/c3/lib/clibfpu.l
+echo clibfpu.l built

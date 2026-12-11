@@ -11,7 +11,7 @@
 #   C3/lib/   empty: the C library is built on the board by C3/src/mklibs
 #   Modules/  FPO9, the MC6839 floating point module (from nfp09)
 #   DOC/      README, umacs.doc, umacs.hlp, ed.readme
-#   SRC/      C samples from src/ (hello sieve wc fptest mandel) and mkall
+#   SRC/      C samples from src/ (hello sieve wc fptest mandel fpucmp) and mkall
 #   BIN/      the same samples cross-built on the PC, ready to run
 #
 # The C3 part is laid out by C3's own build/os9/mkdsk.sh. Two changes for
@@ -141,6 +141,16 @@ for f in C3/src/mklibs C3/src/rma/mklibs C3/src/rma/cleanup; do
 	os9 copy -o=0 -r "$BLD/mklibs.tmp" "$DSK,$f"
 done
 
+# float library for the Am9512 FPU (built on the board after mklibs)
+for n in fpuwrap fpuinit; do
+	sed -f "$C3/lwbackend/os9defs.sed" "$C3/lwbackend/$n.a" > "$BLD/$n.a"
+	os9 copy -o=0 -l "$BLD/$n.a" "$DSK,C3/src/$n.a"
+done
+os9 copy -o=0 -l "$here/mkfpu" "$DSK,C3/src/mkfpu"
+for f in fpuwrap.a fpuinit.a mkfpu; do
+	os9 attr -q -npe -npw -pr -ne -w -r "$DSK,C3/src/$f"
+done
+
 # ---- editors, docs, sample --------------------------------------------------
 for m in "$BLD/uemacs/umacs" "$BLD/ed/ed"; do
 	b=$(basename "$m")
@@ -171,7 +181,9 @@ cp "$here"/src/*.c "$BLD/samples/"
 cd "$BLD/samples"
 for c in *.c; do
 	p=${c%.c}
-	if grep -q 'clibf\.l' "$c"; then
+	if grep -q 'clibfpu\.l' "$c"; then
+		c3 "$c" -l=clibfpu.l -f="$p"	# float on the Am9512
+	elif grep -q 'clibf\.l' "$c"; then
 		c3 "$c" -l=clibf.l -f="$p"	# float: links fpinit (FPO9)
 	else
 		c3 "$c" -f="$p"

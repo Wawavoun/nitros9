@@ -47,6 +47,7 @@ C SAMPLES (SRC/, ready-built in BIN/)
   fptest.c  float: + - * /, sqrt exp log pow atan sin cos, printf %f %e %g;
             each line says ok or WRONG
   mandel.c  float: the Mandelbrot set in characters (a few minutes)
+  fpucmp.c  compares the Am9512 FPU with FPO9, bit by bit
 
 FIRST TEST, WITHOUT COMPILING
   load /h1/modules/fpo9      for the float programs (see FLOATING POINT)
@@ -101,9 +102,28 @@ needed to run the program, not to compile it:
   load /h1/modules/fpo9
   fptest
 
+AM9512 FPU (chip at $EED0, J2 5-6 on the FPU board, no interrupt)
+clibfpu.l is clibf.l with + - * / done by the chip. No change in the C
+source, only the library name. Once, after mklibs:
+  chx /h1/cmds
+  load /dd/cmds/utilpak1
+  chd /h1/c3/src
+  shell <mkfpu             makes fpu.l and clibfpu.l in /h1/c3/lib
+Then:
+  c3 fptest.c -l=/h1/c3/lib/clibfpu.l -f=fptest
+  load /h1/modules/fpo9    still needed, for the rest of the maths
+  fptest
+A float program runs 2 to 2.5 times faster. Without the chip the same
+program runs with FPO9. With two float programs, the one that finds the
+chip in use calculates with FPO9.
+The chip stretches E when it is read, and the 6850 console clock comes from
+E: a float program in the background can damage a character on that console.
+The 68681 ports are not affected.
+
 ON THE PC (Level 1, or to go faster)
   . recipes/ec6809_tools/c3env.sh
-  c3 hello.c -f=hello              (float: c3 prog.c -l=clibf.l -f=prog)
+  c3 hello.c -f=hello              (float: c3 prog.c -l=clibf.l -f=prog,
+                                    or -l=clibfpu.l for the Am9512)
 then send the program with Kermit in binary mode (kermit -ril /t1 on the
 board), and on the board:
   attr hello r w e pr pe
