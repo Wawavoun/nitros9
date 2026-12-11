@@ -36,7 +36,8 @@ Do not use the arrow keys: they send ESC A-D, which are word commands
   C-d  delete character    C-k  delete to end of line   C-y  paste back
   ESC .  set mark          C-w  cut from the mark to the cursor
   C-s / C-r  search forward / backward (type the text, then Enter)
-  C-g  cancel a command    C-c  shell (ESC on an empty line to come back)
+  C-g  cancel a command
+  No shell from umacs: C-c and C-x ! do nothing in this build.
   No undo and no search-and-replace in this build.
 
 C SAMPLES (SRC/, ready-built in BIN/)
