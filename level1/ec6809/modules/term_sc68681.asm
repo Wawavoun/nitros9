@@ -1,9 +1,13 @@
 ;*-----------------------------------------------------------------------------
 ;*
-;* T1 - Device Descriptor for DUART port A (sc68681), hardware RTS/CTS.
+;* T1A / T1B - Device Descriptors for DUART ports A and B (sc68681),
+;* hardware RTS/CTS.
 ;*
 ;* Edition 4, 2026-Nov-24: IT.BAU 7, no end-of-page pause (SCF would wait
 ;* for a key on this line after every 24 lines).
+;* Edition 5, 2026-Dec-12: T1 renamed T1A; one source for both ports:
+;* assembled as it is it gives T1A (port A, $EF60), with -DPort=1 it gives
+;* T1B (port B, $EF68).
 ;*
 ;*-----------------------------------------------------------------------------
 
@@ -11,12 +15,16 @@
             use         defsfile
             endc
 
+            ifndef      Port
+Port        set         0               ; 0 = port A (T1A), 1 = port B (T1B)
+            endc
+
 ;*---------------------------------------------------------------------------
 ;* Module header.
 ;*---------------------------------------------------------------------------
 
 Rev         set         0               (0..15)
-Edition     set         4               (0..255)
+Edition     set         5               (0..255)
 TypLng      set         Devic+Objct
 AtrRev      set         ReEnt+Rev
 
@@ -32,12 +40,8 @@ AtrRev      set         ReEnt+Rev
 
             fcb         $00             ; Device physical address (MSB)
 
-;* For using A port of 68681 with sc68681 driver use base address ($ef60)
-;* For using B port of 68681 with sc68681 driver use base address + 8 ($ef68)
-
-            fdb         $EF60           ; sc68681 port A
-;            fdb         $EF68           ; sc68681 port B
-
+;* Port A at the chip base ($EF60), port B at base + 8 ($EF68)
+            fdb         $EF60+Port*8    ; sc68681 port A or B
             fcb         EndTblTA-*-1    ; initialization table size
 
 ;*---------------------------------------------------------------------------
@@ -82,7 +86,11 @@ EndTblTA    equ         *
 
 MgrNamTA    fcs         'SCF'           ; file manager name
 DrvNamTA    fcs         'sc68681'       ; device driver name
-ModNamTA    fcs         'T1'            ; device descriptor module name
+            ifeq        Port
+ModNamTA    fcs         'T1A'           ; device descriptor module name
+            else
+ModNamTA    fcs         'T1B'           ; device descriptor module name
+            endc
             fcb         Edition         ; module edition
 
             emod

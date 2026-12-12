@@ -83,10 +83,10 @@ MODULES  = $(KERNEL) $(SYSMODS) $(CLOCKS) $(RBF) $(SCF) $(PIPE)
 
 # In OS9Boot, so no load is needed (a loaded file takes a whole 8 KB slot
 # of the system map, and the system map has only one free):
-#  68681 port A on the CPU board, hardware RTS/CTS: T1 (iniz t1, or just
-#  open it);
+#  68681 ports A and B on the CPU board, hardware RTS/CTS: T1A and T1B
+#  (iniz t1a / iniz t1b, or just open them);
 #  WD1770 floppy, 3.5" 720 KB drives 0-1: D0 (Gotek), D1.
-EXTRAS   = sc68681m sc68681 t1 rb1770_ec6809 d0 d1
+EXTRAS   = sc68681m sc68681 t1a t1b rb1770_ec6809 d0 d1
 
 # OS9Boot below $E000 (krn goes in the kernel window, see bootfile)
 BOOTMODS = krnp2 init ioman $(RBF) $(SCF) $(PIPE) $(EXTRAS) $(CLOCKS) sysgo shell
@@ -105,7 +105,7 @@ CMDS = asm attr backup bawk binex build cmp copy \
 BINCMDS := $(notdir $(filter-out %.asm %.a %.txt %.md %.lst,$(wildcard $(L1PCD)/*)))
 CMDS += $(BINCMDS)
 
-# DriveWire on 68681 port A (same port as t1: deiniz t1 first), loaded by
+# DriveWire on 68681 port A (same port as t1a: deiniz t1a first), loaded by
 # hand with  load dwall  (dwio rbdw x0 x1 x2 x3 merged in one file, so they
 # share one 8 KB block). See level1/ec6809/modules/drivewire_memo.txt.
 CMDS += dwall dw
@@ -268,8 +268,10 @@ $(MODDIR)/con.dt: term_ec6809_con.asm | $(MODDIR)
 $(MODDIR)/t0_sc6850.dt: term_sc6850.asm | $(MODDIR)
 	$(AS) $< $(ASOUT)$@ $(AFLAGS) -DHwBASE=0xEEA0 -DTNum=0
 
-$(MODDIR)/t1: term_sc68681.asm | $(MODDIR)
-	$(AS) $< $(ASOUT)$@ $(AFLAGS)
+$(MODDIR)/t1a: term_sc68681.asm | $(MODDIR)
+	$(AS) $< $(ASOUT)$@ $(AFLAGS) -DPort=0
+$(MODDIR)/t1b: term_sc68681.asm | $(MODDIR)
+	$(AS) $< $(ASOUT)$@ $(AFLAGS) -DPort=1
 
 $(MODDIR)/d0: rb1770desc.asm | $(MODDIR)
 	$(AS) $< $(ASOUT)$@ $(AFLAGS) -DDNum=0

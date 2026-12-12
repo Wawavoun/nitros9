@@ -105,7 +105,7 @@ clock on the I/O board.
   - RTS flow control (edition 2, see 6) only protects the driver's Rx
     buffer. It cannot prevent an overrun of the 6850's one-character
     register while interrupts are masked (disk transfers).
-  - For file transfers use the 68681 line /t1 (sc68681, hardware RTS/CTS,
+  - For file transfers use the 68681 line /t1a (sc68681, hardware RTS/CTS,
     FIFO): see sc68681_memo.txt.
 
 

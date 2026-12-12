@@ -53,7 +53,7 @@
 ;*     caller's address space and failed with #235 (bad name).
 ;*     Level 1 code unchanged.
 ;*
-;* Load it after boot:  load sc68681all  (sc68681m sc68681 t1 in one file)
+;* Load it after boot:  load sc68681all  (sc68681m sc68681 t1a t1b in one file)
 ;*
 ;* See copyright and licence information at end of file.
 ;*----------------------------------------------------------------------------*

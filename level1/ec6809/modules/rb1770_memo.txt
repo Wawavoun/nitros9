@@ -177,7 +177,7 @@ Track. Restore and seek run with interrupts on.
 Effects:
 - clock ticks are lost; the time is read again from the DS3231 every
   minute, so the clock stays right;
-- characters can be lost on T0 (6850) and on the PS/2 keyboard; T1
+- characters can be lost on T0 (6850) and on the PS/2 keyboard; T1A
   (68681) has hardware RTS and does not lose characters;
 - once, after the CPU spent several seconds with interrupts masked in a
   test program, the shell on T0 (sc6850) stopped answering (the system

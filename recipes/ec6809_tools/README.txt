@@ -124,7 +124,7 @@ ON THE PC (Level 1, or to go faster)
   . recipes/ec6809_tools/c3env.sh
   c3 hello.c -f=hello              (float: c3 prog.c -l=clibf.l -f=prog,
                                     or -l=clibfpu.l for the Am9512)
-then send the program with Kermit in binary mode (kermit -ril /t1 on the
+then send the program with Kermit in binary mode (kermit -ril /t1a on the
 board), and on the board:
   attr hello r w e pr pe
   hello

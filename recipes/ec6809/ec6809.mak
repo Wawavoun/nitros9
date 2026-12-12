@@ -97,12 +97,13 @@ CMDS = asm attr backup bawk binex build calldbg cmp copy cputype \
 BINCMDS := $(notdir $(filter-out %.asm %.a %.txt %.md %.lst,$(wildcard $(L1PCD)/*)))
 CMDS += $(BINCMDS)
 
-# 68681 port A on the CPU board, hardware RTS/CTS. Not in OS9Boot: load it
-# by hand after boot with  load sc68681all  (sc68681m sc68681 t1 merged in
-# one file, so on Level 2 they share one 8 KB block; then  iniz t1).
-CMDS += sc68681m sc68681 t1 sc68681all
+# 68681 ports A and B on the CPU board, hardware RTS/CTS: T1A and T1B. Not
+# in OS9Boot: load them by hand after boot with  load sc68681all  (sc68681m
+# sc68681 t1a t1b merged in one file, so on Level 2 they share one 8 KB
+# block; then  iniz t1a  or  iniz t1b).
+CMDS += sc68681m sc68681 t1a t1b sc68681all
 
-# DriveWire on 68681 port A (same port as t1: deiniz t1 first). Not in
+# DriveWire on 68681 port A (same port as t1a: deiniz t1a first). Not in
 # OS9Boot: load it by hand after boot with  load dwio rbdw x0 x1 x2 x3
 # 38400 baud. Interrupts are masked during each DriveWire exchange (the
 # standard behaviour): dwio's periodic server poll runs from an interrupt
@@ -255,12 +256,14 @@ $(MODDIR)/term_sc6850.dt: term_sc6850.asm | $(MODDIR)
 $(MODDIR)/con.dt: term_ec6809_con.asm | $(MODDIR)
 	$(AS) $< $(ASOUT)$@ $(AFLAGS)
 
-$(MODDIR)/t1: term_sc68681.asm | $(MODDIR)
-	$(AS) $< $(ASOUT)$@ $(AFLAGS)
+$(MODDIR)/t1a: term_sc68681.asm | $(MODDIR)
+	$(AS) $< $(ASOUT)$@ $(AFLAGS) -DPort=0
+$(MODDIR)/t1b: term_sc68681.asm | $(MODDIR)
+	$(AS) $< $(ASOUT)$@ $(AFLAGS) -DPort=1
 
 # Driver + descriptors merged in one file: one load, and on Level 2 one
 # 8 KB block (the system map has little room for separate blocks).
-$(MODDIR)/sc68681all: $(addprefix $(MODDIR)/,sc68681m sc68681 t1)
+$(MODDIR)/sc68681all: $(addprefix $(MODDIR)/,sc68681m sc68681 t1a t1b)
 	$(MERGE) $^ > $@
 $(MODDIR)/rb1770all: $(addprefix $(MODDIR)/,rb1770_ec6809 d0 d1)
 	$(MERGE) $^ > $@

@@ -17,25 +17,30 @@ An interrupt-driven SCF driver for the 68681 DUART of the EC-6809 CPU
 board, with hardware RTS/CTS flow control done by the 68681 itself.
 It is meant as a second serial line for file transfer (Kermit) while the
 console is on the screen and keyboard (/Term, ec6809_con), and the 6850
-is /t0. Port A of the 68681 is used as /t1.
+is /t0. Port A of the 68681 is /t1a, port B is /t1b (before descriptor
+edition 5, 2026-12-12, port A was /t1 and port B had no descriptor).
 
 It is not in OS9Boot. Load it by hand after boot:
-  load sc68681all          (sc68681m, sc68681 and t1 merged in one file by
-                            the recipes; needed on Level 2, see edition 9)
-  iniz t1                  (optional: the first open does it too)
-  deiniz t1                to release the port and its interrupt
+  load sc68681all          (sc68681m, sc68681, t1a and t1b merged in one
+                            file by the recipes; needed on Level 2, see
+                            edition 9)
+  iniz t1a                 (optional: the first open does it too)
+  deiniz t1a               to release the port and its interrupt
+  (the same with t1b for port B)
+The Level 2 recipes put sc68681m, sc68681, t1a and t1b in OS9Boot.
 
 Files:
   level1/ec6809/modules/sc68681.asm       driver
   level1/ec6809/modules/sc68681m.asm      shared data module
-  level1/ec6809/modules/term_sc68681.asm  descriptor T1 (port A)
+  level1/ec6809/modules/term_sc68681.asm  descriptors T1A (port A) and
+                                          T1B (port B, -DPort=1)
   recipes/ec6809/ec6809.mak, recipes/ec6809_l2/ec6809_l2.mak:
-                                          CMDS += sc68681m sc68681 t1
+                                          CMDS += sc68681m sc68681 t1a t1b
 
-Module sizes: sc68681 869 bytes, sc68681m 34, t1 62.
+Module sizes: sc68681 869 bytes, sc68681m 34, t1a/t1b 63 each.
 Level 1 and Level 2 need their own sc68681 binary (it reads process
-descriptor fields, which are at other offsets in Level 2). sc68681m and
-t1 are the same for both.
+descriptor fields, which are at other offsets in Level 2). sc68681m,
+t1a and t1b are the same for both.
 
 
 2. WIRING
@@ -64,8 +69,8 @@ edition 4; it was set 2 before. The codes are the same in both sets
 except $CC: 19200 in set 2, 38400 in set 1.
 WARNING: the ACR baud set is shared by port A and port B.
 
-Descriptor T1 (edition 4):
-  port      $EF60 (port A; $EF68 would be port B)
+Descriptors T1A / T1B (edition 5, one source, -DPort=0 / -DPort=1):
+  port      $EF60 (T1A, port A) / $EF68 (T1B, port B)
   IT.BAU    7 = 38400 (19200 with sc68681m edition 3 or older)
             0=110 1=300 2=600 3=1200 4=2400 5=4800 6=9600 7=38400
             (CSR codes $11 $44 $55 $66 $88 $99 $BB $CC; an invalid value
@@ -152,10 +157,10 @@ It has no long packets and no sliding windows: it waits for an ACK
 after every packet. Bigger packets would need code changes (long packet
 format, bigger buffers, stronger check).
 
-On the board, line /t1, binary (i):
-  kermit -ril /t1              receive file(s) from the PC
-  kermit -sil /t1 file ...     send file(s) to the PC
-  kermit -kil /t1 >/nil        receive and throw away (speed test)
+On the board, line /t1a (or /t1b), binary (i):
+  kermit -ril /t1a             receive file(s) from the PC
+  kermit -sil /t1a file ...    send file(s) to the PC
+  kermit -kil /t1a >/nil       receive and throw away (speed test)
   Add F to keep the file name case, X to disable XON/XOFF.
   The command letter comes first, then the flags, then the line.
 

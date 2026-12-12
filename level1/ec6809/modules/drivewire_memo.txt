@@ -10,7 +10,7 @@ channels + inetd) was tried and removed from the build: see 6.
 -------------
 DriveWire serves disk images (and virtual serial channels) from a PC over
 a serial line. On the EC-6809 it uses 68681 port A ($EF60), the same port
-as sc68681/t1: deiniz t1 before using DriveWire.
+as sc68681/t1a: deiniz t1a before using DriveWire.
 
 Modules (CMDS, loaded by hand, not in OS9Boot):
   load dwio rbdw x0 x1 x2 x3 dw
@@ -22,13 +22,26 @@ Modules (CMDS, loaded by hand, not in OS9Boot):
 
 2. THE 68681 ROUTINES
 ---------------------
-level1/modules/dwinit/dwinit_ec6809.asm   init: 8N1, polled, IMR = 0
+level1/modules/dwinit/dwinit_ec6809.asm   init: 8N1, polled, port A IRQs off
 level1/modules/dwread/dwread_ec6809.asm   read: RxRDY, $7FFF timeout/byte
 level1/modules/dwwrite/dwwrite_ec6809.asm write: TxRDY, $7FFF timeout/byte
 dwinit.asm, dwread.asm, dwwrite.asm pick them with IFNE ec6809.
 
 Speed 38400: baud rate set 1 (ACR $00), CSR $CC. DriveWire 4 offers 38400
-at the lowest. sc68681m edition 4 uses set 1 too, so t1 is 38400 as well.
+at the lowest. sc68681m edition 4 uses set 1 too, so t1a and t1b are 38400
+as well.
+
+Port B stays usable as /t1b while DriveWire is on port A (2026-12-12).
+The IMR and ACR are shared by both ports and write-only; sc68681 keeps
+their copies in sc68681m. When sc68681m is in memory DWInit clears only
+port A's two IMR bits in the copy and in the chip (interrupts masked),
+and writes DWACR to the ACR copy too. Before, it wrote IMR = 0, which
+also turned off T1B's interrupts. Without sc68681m it still writes 0.
+DWInit's entry is at the end of its file: dwio's "bsr DWInit" did not
+reach the start of the longer code on Level 2.
+During a DriveWire exchange interrupts are masked, so T1B is not served
+for that time; its RxRTS stops the PC when the 68681 FIFO is full, so
+nothing is lost if the PC honours RTS.
 
 Hardware flow control both ways: MR1 RxRTS (the 68681 drops RTS when its
 FIFO is full), MR2 TxCTS (it sends only while the PC asserts RTS). The
