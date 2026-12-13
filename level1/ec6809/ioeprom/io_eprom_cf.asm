@@ -61,6 +61,9 @@
 ;* 12/2026  CF AND I2C CODE AFTER DV2CFG_EPROM_I2C.asm (FLEX).
 ;*          IN FARCALL, ORCC #$50 COMES BEFORE STY DESTMP: AN IRQ BETWEEN THE
 ;*          TWO COULD CHANGE DESTMP THROUGH THE MINUTE READ OF THE RTC.
+;* 12/2026  FASTER SECTORS: DATA LOOPS UNROLLED 4 TIMES WITH DP = $EE
+;*          (22 CYCLES A BYTE, WAS 31), COMMAND REGISTERS WRITTEN WITH THE
+;*          82C55 PUT IN WRITE MODE ONCE. THE WRITE TRY MOVED TO PAGE $14.
 
 PAGEID          EQU     $E800
 PAGEREG         EQU     $EEB0
@@ -69,6 +72,7 @@ PG_PUB          EQU     $10
 PG_I2C          EQU     $11
 PG_INIT         EQU     $12
 PG_SEC          EQU     $13
+PG_WR           EQU     $14
 
 ;* I/O RAM PAGE 0, $EA00-$EBFF. IODEP IS THE NEXT FARCALL FRAME, $EC00
 ;* WHEN NO CALL RUNS. THE FRAMES, 6 BYTES EACH, GROW DOWN FROM $EBFF.
@@ -546,6 +550,73 @@ CFSE1\1         LDB     #ADLBA3
 
                 ENDM
 
+;* CFSECT X. COMMAND AND END OF A SECTOR TRANSFER, FOR PAGES $13 AND $14.
+
+CFSECT          MACRO
+
+;* CFCMD. SEND COMMAND A FOR THE SECTOR IN CFLBA0-2, THEN WAIT FOR DRQ.
+;* THE 82C55 IS PUT IN WRITE MODE ONCE FOR THE 5 REGISTERS.
+;* C = 1 ON AN ERROR OR A TIMEOUT. A, B, X DESTROYED.
+CFCMD\1         PSHS    A
+                JSR     CFSEL\1
+                JSR     CFWRDY\1
+                BCS     CFCM3\1
+                LDA     #MODEWR
+                STA     P8CTL           ; THIS ALSO CLEARS PORT C
+                LDA     #1
+                LDB     #ADSCNT
+                BSR     CFCW\1
+                LDA     CFLBA0
+                LDB     #ADLBA0
+                BSR     CFCW\1
+                LDA     CFLBA1
+                LDB     #ADLBA1
+                BSR     CFCW\1
+                LDA     CFLBA2
+                LDB     #ADLBA2
+                BSR     CFCW\1
+                LDA     ,S
+                LDB     #ADCMD
+                BSR     CFCW\1
+                LDX     #TMOLNG
+CFCM1\1         LDB     #ADSTAT
+                JSR     CFRD\1
+                TSTA
+                BMI     CFCM2\1         ; BUSY
+                BITA    #STERR|STDF
+                BNE     CFCMER\1
+                BITA    #STDRQ
+                BNE     CFCMOK\1
+CFCM2\1         LEAX    -1,X
+                BNE     CFCM1\1
+CFCMER\1        COMB                    ; C = 1
+CFCM3\1         PULS    A,PC
+CFCMOK\1        ANDCC   #$FE
+                PULS    A,PC
+
+;* CFCW. WRITE A TO CF REGISTER B, THE 82C55 ALREADY IN WRITE MODE.
+;* THE SAME BUS CYCLE AS CFWR. A KEPT, B DESTROYED.
+CFCW\1          STA     P8A
+                STB     P8C             ; ADDRESS
+                ORB     #IDEWR
+                STB     P8C
+                EORB    #IDEWR          ; WR OFF FIRST, DATA AND ADDRESS HOLD
+                STB     P8C
+                CLR     P8C
+                RTS
+
+;* CFDONE. AFTER THE LAST BYTE: NO ERROR, AND THE CARD WANTS NO MORE DATA.
+;* C = 1 ON AN ERROR.
+CFDONE\1        CLR     P8C
+                JSR     CFWBSY\1
+                BCS     CFDN1\1
+                BITA    #STERR|STDF|STDRQ
+                BEQ     CFDN1\1         ; C = 0
+                COMB
+CFDN1\1         RTS
+
+                ENDM
+
 ;* CFPRM2 X. THE TWO ROUTINES ONLY PAGE $12 USES.
 
 CFPRM2          MACRO
@@ -721,7 +792,7 @@ RDSEC           PSHS    A,B,X,Y,U
                 LDY     #RDTRY
                 BRA     RWSEC
 WRSEC           PSHS    A,B,X,Y,U
-                LDY     #WRTRY
+                LDY     #WRTRYF
 RWSEC           CLR     CFOP            ; CNT_RD
                 CMPY    #RDTRY
                 BEQ     RW0
@@ -766,88 +837,57 @@ RWOK            CLR     1,S
                 CLRB                    ; C = 0
                 PULS    A,B,X,Y,U,PC
 
-;* CFCMD. SEND COMMAND A FOR THE SECTOR IN CFLBA0-2, THEN WAIT FOR DRQ.
-;* C = 1 ON AN ERROR OR A TIMEOUT. A, B, X DESTROYED.
-CFCMD           PSHS    A
-                JSR     CFSELS
-                JSR     CFWRDYS
-                BCS     CFCM3
-                LDA     #1
-                LDB     #ADSCNT
-                JSR     CFWRS
-                LDA     CFLBA0
-                LDB     #ADLBA0
-                JSR     CFWRS
-                LDA     CFLBA1
-                LDB     #ADLBA1
-                JSR     CFWRS
-                LDA     CFLBA2
-                LDB     #ADLBA2
-                JSR     CFWRS
-                LDA     ,S
-                LDB     #ADCMD
-                JSR     CFWRS
-                LDX     #TMOLNG
-CFCM1           LDB     #ADSTAT
-                JSR     CFRDS
-                TSTA
-                BMI     CFCM2           ; BUSY
-                BITA    #STERR|STDF
-                BNE     CFCMER
-                BITA    #STDRQ
-                BNE     CFCMOK
-CFCM2           LEAX    -1,X
-                BNE     CFCM1
-CFCMER          COMB                    ; C = 1
-CFCM3           PULS    A,PC
-CFCMOK          ANDCC   #$FE
-                PULS    A,PC
+                CFSECT  S
 
 ;* RDTRY. READ THE SECTOR IN CFLBA0-2 TO U, ONE TRY. C = 1 ON AN ERROR.
-;* 31 CYCLES A BYTE. Y KEPT.
+;* LOOP UNROLLED 4 TIMES WITH DP = $EE: 22 CYCLES A BYTE (31 BEFORE).
+;* AN IRQ MAY COME IN THE LOOP: THE KERNEL SETS DP = 0 ITSELF, AND RTI
+;* GIVES $EE BACK. Y KEPT.
 RDTRY           LDA     #CFCRDS
-                BSR     CFCMD
+                BSR     CFCMDS
                 BCS     RDT2
                 LDA     #MODERD
                 STA     P8CTL
+                PSHS    DP
+                LDA     #$EE
+                TFR     A,DP
+                SETDP   $EE
                 LDA     #ADDATA
                 STA     P8C             ; ADDRESS STAYS FOR THE WHOLE SECTOR
                 LDA     #ADDATA+IDERD
-                LDX     #256
+                LDX     #256/4
 RDT1            STA     P8C             ; RD ON
                 LDB     P8A
                 STB     ,U+
                 LDB     #ADDATA
                 STB     P8C             ; RD OFF
+                STA     P8C
+                LDB     P8A
+                STB     ,U+
+                LDB     #ADDATA
+                STB     P8C
+                STA     P8C
+                LDB     P8A
+                STB     ,U+
+                LDB     #ADDATA
+                STB     P8C
+                STA     P8C
+                LDB     P8A
+                STB     ,U+
+                LDB     #ADDATA
+                STB     P8C
                 LEAX    -1,X
                 BNE     RDT1
-;* CFDONE. AFTER THE LAST BYTE: NO ERROR, AND THE CARD WANTS NO MORE DATA.
-CFDONE          CLR     P8C
-                JSR     CFWBSYS
-                BCS     RDT2
-                BITA    #STERR|STDF|STDRQ
-                BEQ     RDT2            ; C = 0
-                COMB
+                SETDP   $00
+                PULS    DP
+                BRA     CFDONES
 RDT2            RTS
 
-;* WRTRY. WRITE THE SECTOR IN CFLBA0-2 FROM U, ONE TRY. C = 1 ON AN ERROR.
-WRTRY           LDA     #CFCWRS
-                JSR     CFCMD
-                BCS     RDT2
-                LDA     #MODEWR
-                STA     P8CTL
-                LDA     #ADDATA
-                STA     P8C
-                LDA     #ADDATA+IDEWR
-                LDX     #256
-WRT1            LDB     ,U+
-                STB     P8A
-                STA     P8C             ; WR ON
-                LDB     #ADDATA
-                STB     P8C             ; WR OFF, DATA HOLD
-                LEAX    -1,X
-                BNE     WRT1
-                BRA     CFDONE
+;* WRTRYF. THE WRITE TRY IS ON PAGE $14 (NO ROOM LEFT HERE).
+WRTRYF          JSR     FARCALL
+                FCB     PG_WR
+                FDB     WRTRY
+                RTS
 
                 CFPRIM  S
 
@@ -855,8 +895,61 @@ P13END          EQU     *
                 FILL    $00,$EA00-*
 
 ;*--------------------------------------------------------------------
-;* PAGES $14-$3F ARE FREE, FILLED WITH $00.
+;* PAGE $14. WRITE ONE TRY, CALLED FROM PAGE $13 (RWSEC THROUGH WRTRYF).
 
-                FILL    $00,($40-$14)*512
+                FARPAG  PG_WR
+
+;* WRTRY. WRITE THE SECTOR IN CFLBA0-2 FROM U, ONE TRY. C = 1 ON AN ERROR.
+;* LOOP UNROLLED 4 TIMES WITH DP = $EE: 22 CYCLES A BYTE (31 BEFORE).
+WRTRY           LDA     #CFCWRS
+                BSR     CFCMDW
+                BCS     WRT2
+                LDA     #MODEWR
+                STA     P8CTL
+                PSHS    DP
+                LDA     #$EE
+                TFR     A,DP
+                SETDP   $EE
+                LDA     #ADDATA
+                STA     P8C
+                LDA     #ADDATA+IDEWR
+                LDX     #256/4
+WRT1            LDB     ,U+
+                STB     P8A
+                STA     P8C             ; WR ON
+                LDB     #ADDATA
+                STB     P8C             ; WR OFF, DATA HOLD
+                LDB     ,U+
+                STB     P8A
+                STA     P8C
+                LDB     #ADDATA
+                STB     P8C
+                LDB     ,U+
+                STB     P8A
+                STA     P8C
+                LDB     #ADDATA
+                STB     P8C
+                LDB     ,U+
+                STB     P8A
+                STA     P8C
+                LDB     #ADDATA
+                STB     P8C
+                LEAX    -1,X
+                BNE     WRT1
+                SETDP   $00
+                PULS    DP
+                BRA     CFDONEW
+WRT2            RTS
+
+                CFSECT  W
+                CFPRIM  W
+
+P14END          EQU     *
+                FILL    $00,$EA00-*
+
+;*--------------------------------------------------------------------
+;* PAGES $15-$3F ARE FREE, FILLED WITH $00.
+
+                FILL    $00,($40-$15)*512
 
                 END
